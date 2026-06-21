@@ -4,395 +4,70 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AudioAgent - Smart Audio Tools</title>
+    <title>AudioAgent - Recordings</title>
     <link rel="stylesheet" href="assets/css/style.css?v=2.0.1">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
-    <!-- Google Identity Services SDK -->
-    <script src="https://accounts.google.com/gsi/client" async defer onload="showLoginOverlay()"></script>
 </head>
 
 <body>
-
-    <!-- Login Overlay -->
-    <div id="login-overlay" class="login-overlay">
-        <div class="login-card">
-            <div class="login-brand">🎧 AudioAgent</div>
-            <h2>Welcome</h2>
-            <p>Sign in with Google to continue</p>
-            <div id="google-login-button"></div>
-        </div>
-    </div>
-
-    <!-- Header -->
     <header class="app-header">
         <div class="header-container">
             <div class="brand">
                 <div class="brand-icon">🎧</div>
                 <div class="brand-text">
                     <h1>AudioAgent</h1>
-                    <p>Professional Audio Toolkit</p>
-                </div>
-            </div>
-
-            <!-- User Profile Section -->
-            <div id="user-profile" class="user-profile hidden">
-                <img id="user-avatar" src="" alt="Avatar" referrerpolicy="no-referrer">
-                <div class="user-info">
-                    <span id="user-name"></span>
-                    <button id="btn-logout" class="btn-logout" onclick="handleLogout()">Log Out</button>
+                    <p>Native recordings list</p>
                 </div>
             </div>
         </div>
     </header>
 
-    <!-- Main Content Wrapped for Auth -->
-    <div id="authenticated-content" class="hidden">
-        <main class="main-container">
-
-            <!-- Navigation -->
-            <nav class="nav-tabs">
-                <button class="nav-tab active" data-tab="projects">
-                    <span>📂</span> Projects
-                </button>
-                <button class="nav-tab" data-tab="quick-merge" id="tab-recordings">
-                    <span>🎙️</span> Recordings
-                    <span class="live-indicator hidden" id="recordings-live">LIVE</span>
-                    <span class="notification-dot hidden" id="recordings-dot"></span>
-                </button>
-                <button class="nav-tab" data-tab="documents" id="tab-documents">
-                    <span>📄</span> Documents
-                </button>
-            </nav>
-            <!-- Global Search Bar -->
-            <div class="search-section">
-                <div class="search-container">
-                    <span class="search-icon">🔍</span>
-                    <input type="text" id="global-search" placeholder="Search projects, recordings, or documents..."
-                        oninput="window.handleSearchInput(this.value)"
-                        onkeydown="if(event.key==='Enter') window.handleSearch(this.value)">
-                    <button id="search-clear" class="search-clear hidden" onclick="window.closeSearch()">✕</button>
-                </div>
-            </div>
-
-            <!-- Search Results Tab -->
-            <section id="search-results-tab" class="tab-content">
-                <div class="content-card">
-                    <div class="header-with-action">
-                        <h2>🔍 Search Results</h2>
-                    </div>
-                    <div id="search-results-container" class="file-browser">
-                        <!-- Search results will appear here -->
-                    </div>
-                </div>
-            </section>
-
-            <!-- Quick Merge Tab -->
-            <section id="quick-merge-tab" class="tab-content">
-                <div class="content-card">
-                    <div class="header-with-action">
-                        <h2>🎙️ All Recordings</h2>
-                        <div style="display:flex; gap:12px;">
-                            <button class="btn btn-import" onclick="triggerImport()"
-                                title="Import local files"><span>📥</span> Import</button>
-                            <button class="btn btn-record-main" id="btn-record-now" onclick="triggerRecordNow()"
-                                title='Start Recording (^R)'>
-                                <span class="record-dot"></span> Record Now
-                            </button>
-                        </div>
-                    </div>
-                    <p class="subtitle">Combine and manage recordings from your local folders</p>
-
-                    <!-- Directory List Container -->
-                    <div id="quick-merge-directories" class="directory-list">
-                        <!-- Added directories will appear here as tags -->
-                    </div>
-
-                    <div id="quick-merge-file-list" class="file-browser">
-                        <!-- Files will be loaded here -->
-                    </div>
-
-                    <div id="quick-merge-pagination" class="pagination-container hidden">
-                        <button class="btn btn-secondary" onclick="changeQMPage(-1)">← Newer</button>
-                        <span id="qm-page-info">Page 1</span>
-                        <button class="btn btn-secondary" onclick="changeQMPage(1)">Older →</button>
-                    </div>
-
-                    <div class="actions-bar"
-                        style="margin-top: 24px; display: flex; justify-content: flex-end; gap: 12px;">
-                        <button id="btn-delete-recordings" class="btn btn-danger" disabled
-                            onclick="deleteSelectedRecordings()">
-                            🗑️ Delete
-                        </button>
-                        <button id="btn-quick-merge" class="btn btn-primary" disabled>
-                            Merge Files
-                        </button>
-                    </div>
-
-                    <!-- Result Area -->
-                    <div id="quick-merge-result-area" class="result-section hidden">
-                        <div class="result-card">
-                            <div class="result-info">
-                                <h4>Process Complete</h4>
-                                <p>Your audio files have been merged.</p>
-                            </div>
-                            <div id="quick-merge-result-links">
-                                <!-- Download links will appear here -->
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Documents Tab -->
-            <section id="documents-tab" class="tab-content">
-                <div class="content-card">
-                    <div class="header-with-action">
-                        <h2>📄 Documents</h2>
-                        <div style="display:flex; gap:12px;">
-                            <button class="btn btn-import" onclick="triggerImport()"
-                                title="Import local files"><span>📥</span> Import</button>
-                        </div>
-                    </div>
-                    <p class="subtitle">Manage your meeting minutes and notes</p>
-
-                    <div id="documents-directories" class="directory-list">
-                        <!-- Directories will be loaded here -->
-                    </div>
-
-                    <div id="documents-file-list" class="file-browser">
-                        <!-- Files will be loaded here -->
-                    </div>
-
-                    <div id="documents-pagination" class="pagination-container hidden">
-                        <button class="btn btn-secondary" onclick="changeDocumentsPage(-1)">← Newer</button>
-                        <span id="doc-page-info">Page 1</span>
-                        <button class="btn btn-secondary" onclick="changeDocumentsPage(1)">Older →</button>
-                    </div>
-
-                    <div class="actions-bar"
-                        style="margin-top: 24px; display: flex; justify-content: flex-end; gap: 12px;">
-                        <button id="btn-delete-documents" class="btn btn-danger" disabled
-                            onclick="deleteSelectedDocuments()">
-                            🗑️ Delete
-                        </button>
-                    </div>
-
-                </div>
-            </section>
-
-            <!-- Projects Tab -->
-            <section id="projects-tab" class="tab-content active">
-                <div class="content-card">
-                    <div id="projects-list-header" class="header-with-action">
-                        <h2 style="cursor:pointer;">📂 Projects</h2>
-                        <button class="btn btn-primary" onclick="createNewProject()">+ New Project</button>
-                    </div>
-                    <p id="projects-subtitle" class="subtitle">Organize your recordings into projects</p>
-
-                    <!-- Projects Grid -->
-                    <div id="projects-grid" class="projects-grid">
-                        <!-- Project Cards will be injected here -->
-                    </div>
-
-                    <!-- Project Detail View (Hidden by default) -->
-                    <div id="project-detail-view" class="hidden">
-                        <div class="project-header-bar"
-                            style="border-bottom:none; margin-bottom:20px; display: flex; justify-content: space-between; align-items: center;">
-                            <h1 style="margin:0; text-align:left; font-size: 1.8rem;">
-                                <span style="cursor:pointer; color: var(--text-secondary); font-weight: 400;"
-                                    onclick="closeProjectDetail()">Projects</span>
-                                <span style="margin: 0 8px; color: var(--border-color); font-weight: 300;">/</span>
-                                <div class="project-title-wrapper">
-                                    <span id="project-detail-title" data-id="">Project Name</span>
-                                    <div class="project-header-actions">
-                                        <!-- Edit Icon -->
-                                        <svg class="header-icon-btn edit" onclick="triggerProjectRename()"
-                                            viewBox="0 0 24 24" width="20" height="20" title="Rename Project">
-                                            <path fill="currentColor"
-                                                d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
-                                        </svg>
-                                        <!-- Delete Icon -->
-                                        <svg class="header-icon-btn delete" onclick="triggerProjectDelete()"
-                                            viewBox="0 0 24 24" width="20" height="20" title="Delete Project">
-                                            <path fill="currentColor"
-                                                d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-                                        </svg>
-                                    </div>
-                                </div>
-                            </h1>
-                            <div style="display: flex; gap: 10px;">
-                                <button class="btn btn-secondary btn-sm" onclick="startRealMeeting()"
-                                    style="background-color: #f59e0b; border-color: #d97706; color: white;">⚡ Real-time
-                                    Meeting</button>
-                                <button class="btn btn-secondary btn-sm" onclick="openAddFilesModal()">+ Add
-                                    Files</button>
-                            </div>
-                        </div>
-                        <div id="project-file-list" class="file-browser">
-                            <!-- Project files -->
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-
-
-        </main>
-
-        <!-- Upload Overlay -->
-        <div id="upload-overlay" class="upload-overlay">
-            <div class="overlay-content">
-                <div class="overlay-spinner"></div>
-                <p>Uploading files...</p>
+    <main class="main-container">
+        <div class="search-section">
+            <div class="search-container">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="global-search" placeholder="Search recordings...">
+                <button id="search-clear" class="search-clear hidden" onclick="window.closeSearch()">✕</button>
             </div>
         </div>
 
-        <!-- Summary Modal -->
-        <div id="summary-modal" class="upload-overlay hidden" style="z-index: 2000;">
-            <div class="content-card"
-                style="width: 90%; max-width: 800px; max-height: 90vh; display: flex; flex-direction: column; text-align: left;">
-                <div
-                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #eee; padding-bottom: 15px;">
-                    <h3 style="margin: 0;">✨ AI Summary</h3>
-                    <button onclick="closeSummaryModal()"
-                        style="background: none; border: none; font-size: 24px; cursor: pointer;">×</button>
+        <section class="content-card">
+            <div class="header-with-action">
+                <div>
+                    <h2>🎙️ All Recordings <span class="live-indicator hidden" id="recordings-live">LIVE</span></h2>
+                    <p class="subtitle">Manage your recordings from local folders</p>
                 </div>
-                <div id="summary-content"
-                    style="flex: 1; overflow-y: auto; padding: 10px; font-family: -apple-system, sans-serif; line-height: 1.6;">
-                    <div class="loading-spinner" style="border-top-color: var(--primary-color);"></div> Generating
-                    summary...
-                </div>
-                <div style="margin-top: 20px; text-align: right; border-top: 1px solid #eee; padding-top: 15px;">
-                    <button class="btn btn-secondary" onclick="copySummary()">📋 Copy Summary</button>
-                    <button class="btn btn-primary" onclick="closeSummaryModal()">Close</button>
+                <div style="display:flex; gap:12px; flex-wrap:wrap;">
+                    <button class="btn btn-secondary" onclick="triggerAddDirectory()">📁 Add Folder</button>
+                    <button class="btn btn-import" onclick="triggerImport()" title="Import local files">
+                        <span>📥</span> Import
+                    </button>
+                    <button class="btn btn-record-main" id="btn-record-now" onclick="triggerRecordNow()" title="Start Recording (^R)">
+                        <span class="record-dot"></span> Record Now
+                    </button>
                 </div>
             </div>
-        </div>
 
-        <!-- Meeting Details Modal (Full-screen) -->
-        <div id="meeting-details-modal" class="modal-fullscreen hidden">
-            <span class="modal-close-xl" onclick="closeMeetingDetails()">&times;</span>
+            <div id="status-banner" class="hidden" style="margin-top:16px; padding:12px 16px; border-radius:12px; font-weight:500;"></div>
 
-            <div class="details-header">
-                <h1>📝 Meeting Intelligence</h1>
+            <div id="recording-directories" class="directory-list"></div>
+
+            <div id="recordings-file-list" class="file-browser"></div>
+
+            <div id="recordings-pagination" class="pagination-container hidden">
+                <button class="btn btn-secondary" onclick="changePage(-1)">← Newer</button>
+                <span id="recordings-page-info">Page 1</span>
+                <button class="btn btn-secondary" onclick="changePage(1)">Older →</button>
             </div>
 
-            <div class="details-grid">
-                <!-- Section 3.1: Top Left - Info -->
-                <div class="details-section section-info-left">
-                    <h3>📍 Basic Info</h3>
-                    <div class="details-field-group">
-                        <div class="details-field">
-                            <label>Topic / Theme</label>
-                            <input type="text" id="md-topic" class="details-input"
-                                placeholder="What was this meeting about?">
-                        </div>
-                        <div class="details-field">
-                            <label>Location</label>
-                            <input type="text" id="md-location" class="details-input"
-                                placeholder="Conference room, Zoom, etc.">
-                        </div>
-                    </div>
+            <div class="actions-bar" style="margin-top:24px; gap:12px;">
+                <div class="actions-left">
+                    <span class="file-count" id="recordings-count">0 recordings</span>
                 </div>
-
-                <!-- Section 3.1: Top Right - Context -->
-                <div class="details-section section-info-right">
-                    <h3>👥 Context</h3>
-                    <div class="details-field-group">
-                        <div class="details-field">
-                            <label>Participants</label>
-                            <input type="text" id="md-participants" class="details-input"
-                                placeholder="Names of people involved">
-                        </div>
-                        <div class="details-field">
-                            <label>Category</label>
-                            <select id="md-category" class="details-input">
-                                <option value="business">Business Meeting</option>
-                                <option value="daily">Daily Communication</option>
-                                <option value="interview">Interview</option>
-                                <option value="press">Press / Interview</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 3.2: Middle - Summary -->
-                <div class="details-section section-summary">
-                    <h3>💡 Executive Summary</h3>
-                    <textarea id="md-summary" class="details-input details-textarea"
-                        placeholder="High-level overview..."></textarea>
-                </div>
-
-                <!-- Section 3.3: Middle/Bottom - Details -->
-                <div class="details-section section-content">
-                    <h3>📖 Full Content</h3>
-                    <textarea id="md-content" class="details-input details-textarea"
-                        placeholder="Detailed transcripts or breakdown..."></textarea>
-                </div>
-
-                <!-- Section 3.4: Bottom - Action Items -->
-                <div class="details-section section-actions">
-                    <h3>✅ Next Steps / Action Items</h3>
-                    <textarea id="md-actions" class="details-input details-textarea"
-                        placeholder="What needs to be done next?"></textarea>
-                </div>
+                <button id="btn-delete-recordings" class="btn btn-danger" disabled onclick="deleteSelectedRecordings()">🗑️ Delete</button>
             </div>
-        </div>
-
-        <!-- Create Project Modal -->
-        <div id="create-project-modal" class="upload-overlay" style="z-index: 2000;">
-            <div class="content-card"
-                style="width: 90%; max-width: 600px; max-height: 80vh; display: flex; flex-direction: column; text-align: left;">
-                <div style="margin-bottom: 20px;">
-                    <h3>📂 New Project</h3>
-                </div>
-
-                <div style="margin-bottom: 15px;">
-                    <label style="display:block; margin-bottom:5px; font-weight:500;">Project Name</label>
-                    <input type="text" id="new-project-name" class="details-input" placeholder="Enter project name..."
-                        style="width: 100%;">
-                </div>
-
-                <div style="flex: 1; overflow-y: hidden; display: flex; flex-direction: column;">
-                    <label style="display:block; margin-bottom:10px; font-weight:500;">Add Recordings (Optional)</label>
-                    <div id="create-project-file-list"
-                        style="flex: 1; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; padding: 10px;">
-                        <!-- Checkboxes will be injected here -->
-                    </div>
-                </div>
-
-                <div style="margin-top: 20px; text-align: right; display: flex; justify-content: flex-end; gap: 10px;">
-                    <button class="btn btn-secondary" onclick="closeCreateProjectModal()">Cancel</button>
-                    <button class="btn btn-primary" onclick="submitCreateProject()">Create Project</button>
-                </div>
-            </div>
-        </div>
-        <!-- Link Audio Modal -->
-        <div id="link-audio-modal" class="upload-overlay" style="z-index: 2100; display: none;">
-            <div class="content-card"
-                style="width: 90%; max-width: 500px; max-height: 80vh; display: flex; flex-direction: column; text-align: left;">
-                <div style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
-                    <h3>🔗 Link Audio</h3>
-                    <button onclick="closeLinkAudioModal()"
-                        style="background: none; border: none; font-size: 24px; cursor: pointer;">×</button>
-                </div>
-
-                <p style="color: var(--text-secondary); margin-bottom: 15px; font-size: 0.9rem;">
-                    Select an audio recording to link with this document.
-                </p>
-
-                <div id="link-audio-list"
-                    style="flex: 1; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; min-height: 200px;">
-                    <!-- Audio files radio list -->
-                </div>
-
-                <div style="margin-top: 20px; text-align: right; display: flex; justify-content: flex-end; gap: 10px;">
-                    <button class="btn btn-secondary" onclick="closeLinkAudioModal()">Cancel</button>
-                    <button class="btn btn-primary" onclick="submitLinkAudio()">Link Selected</button>
-                </div>
-            </div>
-        </div>
-    </div><!-- end authenticated-content -->
+        </section>
+    </main>
 
     <script src="assets/js/app.js?v=2.0.1"></script>
 </body>
