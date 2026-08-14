@@ -4,71 +4,128 @@
 
 const PAGE_SIZE = 50;
 const AUDIO_EXTENSIONS = new Set(['mp3', 'm4a', 'm4b', 'aac', 'ogg', 'flac', 'wav', 'wma', 'opus', 'aiff', 'aif', 'aifc', 'caf', 'mp4']);
-const API_PROVIDER_META = {
-    'volcengine-openspeech': {
-        label: 'Volcengine OpenSpeech',
-        description: '走 OpenSpeech 文件识别标准版接口，需要对象存储上传和 submit/query。',
-        defaultBaseURL: 'https://openspeech.bytedance.com',
-        appKeyLabel: 'App Key / App ID',
-        appKeyDescription: 'OpenSpeech 鉴权所需的应用标识。',
-        appKeyPlaceholder: '请输入 App Key 或 App ID',
-        baseURLLabel: 'Base URL',
-        baseURLDescription: 'OpenSpeech 文件识别服务地址。',
-        baseURLPlaceholder: 'https://openspeech.bytedance.com',
-        apiKeyLabel: 'Access Key',
-        apiKeyDescription: 'OpenSpeech 的 Access Key / Access Token。',
-        apiKeyPlaceholder: '请输入 Access Key',
-        resourceIDLabel: '资源 ID',
-        resourceIDDescription: '例如 volc.seedasr.auc。',
-        resourceIDPlaceholder: '请输入资源 ID',
-        showAppKey: true,
-        showResourceID: true,
-        showRecognitionOptions: true,
-        showUploadService: true
-    },
-    'volcengine-ark': {
-        label: 'Volcengine Ark',
-        description: '使用方舟单 API Key 配置，当前版本先做独立入口，避免误走 OpenSpeech 头部协议。',
-        defaultBaseURL: 'https://ark.cn-beijing.volces.com/api/v3',
-        appKeyLabel: 'App Key',
-        appKeyDescription: '',
-        appKeyPlaceholder: '',
-        baseURLLabel: 'Base URL',
-        baseURLDescription: 'Ark 数据面 API 地址。',
-        baseURLPlaceholder: 'https://ark.cn-beijing.volces.com/api/v3',
-        apiKeyLabel: 'Ark API Key',
-        apiKeyDescription: '通过 Authorization: Bearer 方式使用的方舟 API Key。',
-        apiKeyPlaceholder: '请输入 Ark API Key',
-        resourceIDLabel: 'Model ID',
-        resourceIDDescription: '例如 seedasr-auc。',
-        resourceIDPlaceholder: '请输入方舟模型 ID',
-        showAppKey: false,
-        showResourceID: true,
-        showRecognitionOptions: false,
-        showUploadService: false
-    },
-    custom: {
-        label: 'Custom',
-        description: '预留给自定义 API，当前版本仅保留配置结构，尚未执行真实调用。',
-        defaultBaseURL: '',
-        appKeyLabel: 'Client ID',
-        appKeyDescription: '',
-        appKeyPlaceholder: '',
-        baseURLLabel: 'Base URL',
-        baseURLDescription: '自定义 API 地址。',
-        baseURLPlaceholder: 'https://api.example.com',
-        apiKeyLabel: 'API Key',
-        apiKeyDescription: '自定义 API 访问凭证。',
-        apiKeyPlaceholder: '请输入 API Key',
-        resourceIDLabel: '模型 / 路由标识',
-        resourceIDDescription: '可选，用于预留模型或路由名称。',
-        resourceIDPlaceholder: '可选',
-        showAppKey: false,
-        showResourceID: true,
-        showRecognitionOptions: false,
-        showUploadService: false
+function getAPIProviderMetaLocalized(provider) {
+    const meta = getAPIProviderMetaRaw(provider);
+    const lang = i18n.currentLang;
+    if (lang === 'zh') {
+        return {
+            ...meta,
+            description: meta.descriptionZh,
+            appKeyDescription: meta.appKeyDescriptionZh,
+            appKeyPlaceholder: meta.appKeyPlaceholderZh,
+            baseURLDescription: meta.baseURLDescriptionZh,
+            apiKeyDescription: meta.apiKeyDescriptionZh,
+            apiKeyPlaceholder: meta.apiKeyPlaceholderZh,
+            resourceIDDescription: meta.resourceIDDescriptionZh,
+            resourceIDPlaceholder: meta.resourceIDPlaceholderZh
+        };
     }
-};
+    return {
+        ...meta,
+        description: meta.descriptionEn,
+        appKeyDescription: meta.appKeyDescriptionEn,
+        appKeyPlaceholder: meta.appKeyPlaceholderEn,
+        baseURLDescription: meta.baseURLDescriptionEn,
+        apiKeyDescription: meta.apiKeyDescriptionEn,
+        apiKeyPlaceholder: meta.apiKeyPlaceholderEn,
+        resourceIDDescription: meta.resourceIDDescriptionEn,
+        resourceIDPlaceholder: meta.resourceIDPlaceholderEn
+    };
+}
+
+function getAPIProviderMetaRaw(provider = '') {
+    const normalized = normalizeAPIProvider(provider);
+    const TABLE = {
+        'volcengine-openspeech': {
+            label: 'Volcengine OpenSpeech',
+            descriptionEn: 'Uses OpenSpeech file recognition standard API; requires object storage upload and submit/query.',
+            descriptionZh: '走 OpenSpeech 文件识别标准版接口，需要对象存储上传和 submit/query。',
+            defaultBaseURL: 'https://openspeech.bytedance.com',
+            appKeyLabel: 'App Key / App ID',
+            appKeyDescriptionEn: 'Application identifier for OpenSpeech authentication.',
+            appKeyDescriptionZh: 'OpenSpeech 鉴权所需的应用标识。',
+            appKeyPlaceholderEn: 'Enter App Key or App ID',
+            appKeyPlaceholderZh: '请输入 App Key 或 App ID',
+            baseURLLabel: 'Base URL',
+            baseURLDescriptionEn: 'OpenSpeech file recognition service endpoint.',
+            baseURLDescriptionZh: 'OpenSpeech 文件识别服务地址。',
+            baseURLPlaceholder: 'https://openspeech.bytedance.com',
+            apiKeyLabel: 'Access Key',
+            apiKeyDescriptionEn: 'OpenSpeech Access Key / Access Token.',
+            apiKeyDescriptionZh: 'OpenSpeech 的 Access Key / Access Token。',
+            apiKeyPlaceholderEn: 'Enter Access Key',
+            apiKeyPlaceholderZh: '请输入 Access Key',
+            resourceIDLabel: 'Resource ID',
+            resourceIDDescriptionEn: 'e.g. volc.seedasr.auc.',
+            resourceIDDescriptionZh: '例如 volc.seedasr.auc。',
+            resourceIDPlaceholderEn: 'Enter Resource ID',
+            resourceIDPlaceholderZh: '请输入资源 ID',
+            showAppKey: true,
+            showResourceID: true,
+            showRecognitionOptions: true,
+            showUploadService: true
+        },
+        'volcengine-ark': {
+            label: 'Volcengine Ark',
+            descriptionEn: 'Uses Ark single API Key; separate entry to avoid OpenSpeech header conflicts.',
+            descriptionZh: '使用方舟单 API Key 配置，当前版本先做独立入口，避免误走 OpenSpeech 头部协议。',
+            defaultBaseURL: 'https://ark.cn-beijing.volces.com/api/v3',
+            appKeyLabel: 'App Key',
+            appKeyDescriptionEn: '',
+            appKeyDescriptionZh: '',
+            appKeyPlaceholderEn: '',
+            appKeyPlaceholderZh: '',
+            baseURLLabel: 'Base URL',
+            baseURLDescriptionEn: 'Ark data-plane API endpoint.',
+            baseURLDescriptionZh: 'Ark 数据面 API 地址。',
+            baseURLPlaceholder: 'https://ark.cn-beijing.volces.com/api/v3',
+            apiKeyLabel: 'Ark API Key',
+            apiKeyDescriptionEn: 'Ark API Key used via Authorization: Bearer.',
+            apiKeyDescriptionZh: '通过 Authorization: Bearer 方式使用的方舟 API Key。',
+            apiKeyPlaceholderEn: 'Enter Ark API Key',
+            apiKeyPlaceholderZh: '请输入 Ark API Key',
+            resourceIDLabel: 'Model ID',
+            resourceIDDescriptionEn: 'e.g. seedasr-auc.',
+            resourceIDDescriptionZh: '例如 seedasr-auc。',
+            resourceIDPlaceholderEn: 'Enter Ark Model ID',
+            resourceIDPlaceholderZh: '请输入方舟模型 ID',
+            showAppKey: false,
+            showResourceID: true,
+            showRecognitionOptions: false,
+            showUploadService: false
+        },
+        custom: {
+            label: 'Custom',
+            descriptionEn: 'Reserved for custom APIs; currently stores config only, no real calls yet.',
+            descriptionZh: '预留给自定义 API，当前版本仅保留配置结构，尚未执行真实调用。',
+            defaultBaseURL: '',
+            appKeyLabel: 'Client ID',
+            appKeyDescriptionEn: '',
+            appKeyDescriptionZh: '',
+            appKeyPlaceholderEn: '',
+            appKeyPlaceholderZh: '',
+            baseURLLabel: 'Base URL',
+            baseURLDescriptionEn: 'Custom API endpoint.',
+            baseURLDescriptionZh: '自定义 API 地址。',
+            baseURLPlaceholder: 'https://api.example.com',
+            apiKeyLabel: 'API Key',
+            apiKeyDescriptionEn: 'Custom API access credentials.',
+            apiKeyDescriptionZh: '自定义 API 访问凭证。',
+            apiKeyPlaceholderEn: 'Enter API Key',
+            apiKeyPlaceholderZh: '请输入 API Key',
+            resourceIDLabel: 'Model / Route ID',
+            resourceIDDescriptionEn: 'Optional, reserved for model or route name.',
+            resourceIDDescriptionZh: '可选，用于预留模型或路由名称。',
+            resourceIDPlaceholderEn: 'Optional',
+            resourceIDPlaceholderZh: '可选',
+            showAppKey: false,
+            showResourceID: true,
+            showRecognitionOptions: false,
+            showUploadService: false
+        }
+    };
+    return TABLE[normalized] || TABLE['volcengine-openspeech'];
+}
 
 const state = {
     recordings: {
@@ -115,10 +172,13 @@ document.addEventListener('DOMContentLoaded', async function () {
     await loadDisplayConfig();
     await loadDesktopExecutorConfig();
     await loadAnalysisConfig();
+    i18n.init(state.display.config.language);
+    i18n.applyToDOM();
     applyThemePreference();
     renderSettingsInfo();
     renderDirectories();
     updateRecordingUI();
+    renderRecordings();
     window.switchPage('workspace');
     await loadAllFiles(true);
 });
@@ -176,8 +236,17 @@ function saveDirectories() {
 
 function createDefaultDisplayConfig() {
     return {
+        language: 'en',
         appearanceMode: 'system'
     };
+}
+
+function normalizeLanguage(lang = '') {
+    const value = String(lang || '').trim().toLowerCase();
+    if (value === 'zh' || value === 'zh-cn' || value === 'chinese' || value === '中文') {
+        return 'zh';
+    }
+    return 'en';
 }
 
 function createDefaultDesktopExecutorConfig() {
@@ -190,7 +259,7 @@ function createDefaultDesktopExecutorConfig() {
 function createDefaultDesktopExecutorStatus() {
     return {
         state: 'idle',
-        message: '尚未检测',
+        message: '',
         serverName: '',
         serverVersion: '',
         toolCount: 0,
@@ -210,6 +279,7 @@ function normalizeDisplayConfig(config = {}) {
     return {
         ...createDefaultDisplayConfig(),
         ...config,
+        language: normalizeLanguage(config.language),
         appearanceMode: normalizeDisplayMode(config.appearanceMode)
     };
 }
@@ -251,7 +321,7 @@ function createDefaultAnalysisConfig() {
         clawAppID: '',
         clawAppSecret: '',
         clawAccessToken: '',
-        clawPromptTemplate: '请转写这段音频，并输出摘要、关键结论和待办事项。',
+        clawPromptTemplate: 'Transcribe this audio, then output summary, key conclusions, and action items.',
         clawConnectTimeoutSeconds: 8,
         clawTaskTimeoutSeconds: 600
     };
@@ -272,7 +342,7 @@ function normalizeAPIProvider(provider = '') {
 }
 
 function getAPIProviderMeta(provider = state.analysis.config.apiProvider) {
-    return API_PROVIDER_META[normalizeAPIProvider(provider)] || API_PROVIDER_META['volcengine-openspeech'];
+    return getAPIProviderMetaLocalized(provider);
 }
 
 function normalizeClawProvider(provider = '') {
@@ -333,12 +403,12 @@ function normalizeAnalysisConfig(config = {}) {
 
 function getAnalysisTargetLabel(target) {
     const labels = {
-        ima: 'IMA',
-        api: 'API',
-        model: '模型',
-        claw: 'Claw'
+        ima: i18n.t('target.ima'),
+        api: i18n.t('target.api'),
+        model: i18n.t('target.model'),
+        claw: i18n.t('target.claw')
     };
-    return labels[target] || 'IMA';
+    return labels[target] || i18n.t('target.ima');
 }
 
 function initAnalysisSettingsForm() {
@@ -383,7 +453,7 @@ function initAnalysisSettingsForm() {
 
 function initDisplaySettings() {
     const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-    bindSettingsAutosave('#page-settings #display-appearance-mode', {
+    bindSettingsAutosave('#page-settings #display-appearance-mode, #page-settings #display-language', {
         immediateTypes: ['select-one'],
         onImmediateSave: () => window.saveDisplaySettings({ showSuccess: false }),
         onDebouncedSave: () => window.saveDisplaySettings({ showSuccess: false })
@@ -673,8 +743,7 @@ function formatBytes(bytes) {
 }
 
 function formatDate(timestamp) {
-    if (!timestamp) return '未知时间';
-    return new Date(timestamp * 1000).toLocaleString('zh-CN');
+    return i18n.formatDate(timestamp);
 }
 
 function formatSeconds(totalSeconds) {
@@ -705,12 +774,12 @@ function isAudioFile(file) {
 function getAnalysisState(file) {
     const status = file?.analysis?.status || 'pending';
     const mappings = {
-        pending: { key: 'pending', label: '待分析', className: 'pending' },
-        submitted: { key: 'submitted', label: '已发送', className: 'submitted' },
-        placeholder: { key: 'placeholder', label: '待接入', className: 'placeholder' },
-        unconfigured: { key: 'unconfigured', label: '待配置', className: 'unconfigured' },
-        failed: { key: 'failed', label: '失败', className: 'failed' },
-        completed: { key: 'completed', label: '已完成', className: 'completed' }
+        pending: { key: 'pending', label: i18n.t('state.pending'), className: 'pending' },
+        submitted: { key: 'submitted', label: i18n.t('state.submitted'), className: 'submitted' },
+        placeholder: { key: 'placeholder', label: i18n.t('state.placeholder'), className: 'placeholder' },
+        unconfigured: { key: 'unconfigured', label: i18n.t('state.unconfigured'), className: 'unconfigured' },
+        failed: { key: 'failed', label: i18n.t('state.failed'), className: 'failed' },
+        completed: { key: 'completed', label: i18n.t('state.completed'), className: 'completed' }
     };
     return mappings[status] || mappings.pending;
 }
@@ -735,15 +804,18 @@ function syncSelectionState() {
 }
 
 function renderSettingsInfo() {
-    const defaultFolder = window.recordPath || '未设置';
+    const defaultFolder = window.recordPath || i18n.t('settings.storage.default_folder.empty');
     const folderChip = document.getElementById('default-folder-chip');
     const folderLabel = document.getElementById('default-recording-folder');
     const autoAnalysisChip = document.getElementById('auto-analysis-chip');
     const displayAppearanceInput = document.getElementById('display-appearance-mode');
+    const displayLanguageInput = document.getElementById('display-language');
     const desktopExecutorCommandPathInput = document.getElementById('desktop-executor-command-path');
     const desktopExecutorCommandArgsInput = document.getElementById('desktop-executor-command-args');
     if (folderChip) {
-        folderChip.textContent = `保存位置: ${defaultFolder}`;
+        folderChip.textContent = defaultFolder
+            ? i18n.t('chip.save_location', defaultFolder)
+            : i18n.t('chip.save_location.empty');
     }
     if (folderLabel) {
         folderLabel.textContent = defaultFolder;
@@ -751,8 +823,8 @@ function renderSettingsInfo() {
     if (autoAnalysisChip) {
         const config = state.analysis.config;
         autoAnalysisChip.textContent = config.autoAnalyzeAfterRecording
-            ? `自动分析: ${getAnalysisTargetLabel(config.defaultTarget)}`
-            : '自动分析: 已关闭';
+            ? i18n.t('chip.auto_analysis', getAnalysisTargetLabel(config.defaultTarget))
+            : i18n.t('chip.auto_analysis.off');
     }
 
     const defaultTargetInput = document.getElementById('analysis-default-target');
@@ -816,6 +888,7 @@ function renderSettingsInfo() {
     if (clawConnectTimeoutInput) clawConnectTimeoutInput.value = String(config.clawConnectTimeoutSeconds || 8);
     if (clawTaskTimeoutInput) clawTaskTimeoutInput.value = String(config.clawTaskTimeoutSeconds || 600);
     if (displayAppearanceInput) displayAppearanceInput.value = state.display.config.appearanceMode;
+    if (displayLanguageInput) displayLanguageInput.value = state.display.config.language;
     if (desktopExecutorCommandPathInput) desktopExecutorCommandPathInput.value = state.desktopExecutor.config.commandPath || '';
     if (desktopExecutorCommandArgsInput) desktopExecutorCommandArgsInput.value = state.desktopExecutor.config.commandArgs || '';
     updateAnalysisModeVisibility(config.defaultTarget);
@@ -848,17 +921,17 @@ function renderDesktopExecutorStatus() {
     const status = state.desktopExecutor.status;
 
     if (statusText) {
-        statusText.textContent = status.message || '尚未检测';
+        statusText.textContent = status.message || i18n.t('settings.executor.connection_status.default');
     }
     if (serverInfo) {
         serverInfo.textContent = status.serverName
             ? `${status.serverName}${status.serverVersion ? ` ${status.serverVersion}` : ''}`
-            : '未连接';
+            : i18n.t('settings.executor.server_info.default');
     }
     if (toolsInfo) {
         toolsInfo.textContent = status.toolCount > 0
-            ? `${status.toolCount} 个工具：${status.toolNames.join('、') || '已读取'}`
-            : '尚未读取';
+            ? i18n.t('settings.executor.tools_summary', status.toolCount, status.toolNames.join(i18n.currentLang === 'zh' ? '、' : ', ') || i18n.t('settings.executor.tools_read'))
+            : i18n.t('settings.executor.tools_info.default');
     }
 }
 
@@ -899,7 +972,7 @@ async function loadAnalysisConfig() {
 function updateCount() {
     const countLabel = document.getElementById('recordings-count');
     if (!countLabel) return;
-    countLabel.textContent = `共 ${state.recordings.filteredFiles.length} 条录音`;
+    countLabel.textContent = i18n.t('list.count', state.recordings.filteredFiles.length);
 }
 
 function applyFilter() {
@@ -933,7 +1006,7 @@ async function loadAllFiles(force = false) {
             return data.files || [];
         } catch (error) {
             console.error('Directory load failed:', path, error);
-            showAlert(`扫描文件夹失败: ${path}`, 'warning');
+            showAlert(i18n.t('alert.scan_failed', path), 'warning');
             return [];
         }
     });
@@ -949,7 +1022,7 @@ function renderDirectories() {
     if (!container) return;
 
     if (state.recordings.directories.length === 0) {
-        container.innerHTML = '<div class="empty-state">暂无附加音频来源</div>';
+        container.innerHTML = `<div class="empty-state">${i18n.t('settings.storage.empty')}</div>`;
         return;
     }
 
@@ -959,10 +1032,10 @@ function renderDirectories() {
             <div class="directory-item">
                 <div class="directory-main">
                     <div class="directory-path">${escapeHtml(directory)}</div>
-                    ${isOfficial ? '<div class="directory-tag">默认</div>' : ''}
+                    ${isOfficial ? `<div class="directory-tag">${i18n.t('settings.storage.default_tag')}</div>` : ''}
                 </div>
                 <div class="directory-actions">
-                    ${isOfficial ? '' : `<button class="directory-remove" onclick="removeDirectory(${index})">移除</button>`}
+                    ${isOfficial ? '' : `<button class="directory-remove" onclick="removeDirectory(${index})">${i18n.t('settings.storage.remove')}</button>`}
                 </div>
             </div>
         `;
@@ -974,13 +1047,13 @@ function getAnalysisMenuMarkup(file) {
     const isOpen = state.analysis.openMenuPath === file.path;
     return `
         <div class="analysis-split">
-            <button class="mini-btn analysis-main-btn" onclick="window.runDefaultAnalysis('${encodedPath}')">分析</button>
-            <button class="mini-btn analysis-toggle-btn" onclick="window.toggleAnalysisMenu('${encodedPath}', event)" aria-label="选择分析目标">▾</button>
+            <button class="mini-btn analysis-main-btn" onclick="window.runDefaultAnalysis('${encodedPath}')">${i18n.t('sel.btn.analyze')}</button>
+            <button class="mini-btn analysis-toggle-btn" onclick="window.toggleAnalysisMenu('${encodedPath}', event)" aria-label="${i18n.t('analysis.ima')}">▾</button>
             <div class="analysis-menu ${isOpen ? 'open' : ''}">
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'ima', event)">IMA 分析</button>
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'api', event)">API 分析</button>
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'model', event)">模型分析</button>
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'claw', event)">Claw 分析</button>
+                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'ima', event)">${i18n.t('analysis.ima')}</button>
+                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'api', event)">${i18n.t('analysis.api')}</button>
+                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'model', event)">${i18n.t('analysis.model')}</button>
+                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'claw', event)">${i18n.t('analysis.claw')}</button>
             </div>
         </div>
     `;
@@ -990,12 +1063,12 @@ function buildSelectionMoreMenu(file) {
     if (!file) return '';
     const encodedPath = encodeURIComponent(file.path);
     return `
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'ima', event)">IMA 分析</button>
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'api', event)">API 分析</button>
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'model', event)">模型分析</button>
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'claw', event)">Claw 分析</button>
-        <button class="floating-menu-item" onclick="window.renameRecording('${encodedPath}')">重命名</button>
-        <button class="floating-menu-item" onclick="window.locateRecording('${encodedPath}')">打开位置</button>
+        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'ima', event)">${i18n.t('analysis.ima')}</button>
+        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'api', event)">${i18n.t('analysis.api')}</button>
+        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'model', event)">${i18n.t('analysis.model')}</button>
+        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'claw', event)">${i18n.t('analysis.claw')}</button>
+        <button class="floating-menu-item" onclick="window.renameRecording('${encodedPath}')">${i18n.t('row.menu.rename')}</button>
+        <button class="floating-menu-item" onclick="window.locateRecording('${encodedPath}')">${i18n.t('row.menu.locate')}</button>
     `;
 }
 
@@ -1004,13 +1077,13 @@ function buildRowMenuMarkup(file) {
     const isOpen = state.recordings.openRowMenuPath === file.path;
     return `
         <div class="row-menu-wrap">
-            <button class="row-menu-trigger" onclick="window.toggleRowMenu('${encodedPath}', event)" aria-label="更多操作">⋯</button>
+            <button class="row-menu-trigger" onclick="window.toggleRowMenu('${encodedPath}', event)" aria-label="${i18n.t('row.menu.more')}">⋯</button>
             <div class="floating-menu ${isOpen ? 'open' : ''}">
-                <button class="floating-menu-item" onclick="window.previewRecording('${encodedPath}')">试听</button>
-                <button class="floating-menu-item" onclick="window.runDefaultAnalysis('${encodedPath}')">分析</button>
-                <button class="floating-menu-item" onclick="window.renameRecording('${encodedPath}')">重命名</button>
-                <button class="floating-menu-item" onclick="window.locateRecording('${encodedPath}')">打开位置</button>
-                <button class="floating-menu-item danger" onclick="window.deleteRecording('${encodedPath}')">删除</button>
+                <button class="floating-menu-item" onclick="window.previewRecording('${encodedPath}')">${i18n.t('row.menu.preview')}</button>
+                <button class="floating-menu-item" onclick="window.runDefaultAnalysis('${encodedPath}')">${i18n.t('row.menu.analyze')}</button>
+                <button class="floating-menu-item" onclick="window.renameRecording('${encodedPath}')">${i18n.t('row.menu.rename')}</button>
+                <button class="floating-menu-item" onclick="window.locateRecording('${encodedPath}')">${i18n.t('row.menu.locate')}</button>
+                <button class="floating-menu-item danger" onclick="window.deleteRecording('${encodedPath}')">${i18n.t('row.menu.delete')}</button>
             </div>
         </div>
     `;
@@ -1035,10 +1108,10 @@ function renderSelectionBar() {
     const singleSelected = selectedCount === 1 ? selectedFiles[0] : null;
     const singleSelectionEnabled = selectedCount === 1;
 
-    selectionLabel.textContent = `已选 ${selectedCount} 项`;
+    selectionLabel.textContent = i18n.t('sel.count', selectedCount);
     selectionTitle.textContent = selectedCount === 0
-        ? '请选择录音'
-        : (singleSelected ? singleSelected.name : '多选时仅支持删除');
+        ? i18n.t('sel.title.empty')
+        : (singleSelected ? singleSelected.name : i18n.t('sel.title.multi'));
 
     previewButton.disabled = !singleSelectionEnabled;
     analysisButton.disabled = !singleSelectionEnabled;
@@ -1063,7 +1136,7 @@ function renderRecordings() {
 
     if (state.recordings.filteredFiles.length === 0) {
         pagination.classList.add('hidden');
-        container.innerHTML = '<div class="empty-state">暂无录音</div>';
+        container.innerHTML = `<div class="empty-state">${i18n.t('list.empty')}</div>`;
         return;
     }
 
@@ -1080,12 +1153,12 @@ function renderRecordings() {
         return `
             <div class="record-row ${highlighted} ${selected}" data-path="${escapeHtml(file.path)}">
                 <div class="checkbox-cell">
-                    <input class="record-checkbox" type="checkbox" ${selected ? 'checked' : ''} onchange="window.toggleRecordingSelection('${encodeURIComponent(file.path)}', this.checked, event)" aria-label="选择录音">
+                    <input class="record-checkbox" type="checkbox" ${selected ? 'checked' : ''} onchange="window.toggleRecordingSelection('${encodeURIComponent(file.path)}', this.checked, event)" aria-label="${i18n.t('nav.recordings')}">
                 </div>
                 <div class="row-main">
                     <div class="row-title-line">
                         <div class="item-title">${escapeHtml(file.name)}</div>
-                        ${highlighted ? '<div class="title-inline-tag">最新</div>' : ''}
+                        ${highlighted ? `<div class="title-inline-tag">${i18n.t('list.tag.latest')}</div>` : ''}
                         ${buildRowMenuMarkup(file)}
                     </div>
                     <div class="item-meta">${escapeHtml(formatDate(file.mtime))} · ${escapeHtml(formatBytes(file.size))}</div>
@@ -1101,7 +1174,7 @@ function renderRecordings() {
         `;
     }).join('');
 
-    pageInfo.textContent = `第 ${state.recordings.currentPage + 1} / ${totalPages} 页`;
+    pageInfo.textContent = i18n.t('list.page', state.recordings.currentPage + 1, totalPages);
     pagination.classList.toggle('hidden', totalPages <= 1);
     pagination.querySelector('button:first-child').disabled = state.recordings.currentPage === 0;
     pagination.querySelector('button:last-child').disabled = state.recordings.currentPage >= totalPages - 1;
@@ -1118,18 +1191,18 @@ function updateRecordingUI() {
     }
 
     if (recordButton) {
-        recordButton.textContent = state.isRecording ? '停止录音' : '开始录音';
-        recordButton.title = state.isRecording ? '停止录音 (^S)' : '开始录音 (^R)';
+        recordButton.textContent = state.isRecording ? i18n.t('btn.stop') : i18n.t('btn.record');
+        recordButton.title = state.isRecording ? i18n.t('btn.stop.title') : i18n.t('btn.record.title');
     }
 
     if (recordMeta) {
         recordMeta.innerHTML = state.isRecording
-            ? '系统音频采集中<br>将保存到默认文件夹'
-            : '系统音频待命中<br>录音完成后会自动刷新列表';
+            ? i18n.t('focus.meta.recording')
+            : i18n.t('focus.meta.idle');
     }
 
     if (!state.isRecording && recordClock) {
-        recordClock.textContent = '准备就绪';
+        recordClock.textContent = i18n.t('focus.clock.ready');
     }
 }
 
@@ -1236,7 +1309,7 @@ window.triggerAddDirectory = function () {
         return;
     }
 
-    const path = prompt('请输入文件夹路径:');
+    const path = prompt(i18n.t('alert.dir_prompt'));
     if (path) {
         window.onDirectorySelected(path);
     }
@@ -1262,7 +1335,7 @@ window.removeDirectory = function (index) {
     const path = state.recordings.directories[index];
     if (!path) return;
     if (window.recordPath && path === window.recordPath) {
-        showAlert('默认录音文件夹不能移除。', 'warning');
+        showAlert(i18n.t('alert.folder_default_cannot_remove'), 'warning');
         return;
     }
     state.recordings.directories.splice(index, 1);
@@ -1284,7 +1357,7 @@ window.onDefaultRecordDirectoryChanged = function (path) {
     renderSettingsInfo();
     renderDirectories();
     loadAllFiles(true);
-    showAlert('默认录音文件夹已更新。', 'success');
+    showAlert(i18n.t('alert.folder_default_updated'), 'success');
 };
 
 window.previewRecording = function (encodedPath) {
@@ -1319,7 +1392,7 @@ window.locateSelectedRecording = function () {
 
 window.openDefaultFolder = function () {
     if (!window.recordPath) {
-        showAlert('默认录音文件夹未设置。', 'warning');
+        showAlert(i18n.t('alert.folder_default_not_set'), 'warning');
         return;
     }
     window.locateRecording(encodeURIComponent(window.recordPath));
@@ -1330,37 +1403,53 @@ window.changeDefaultFolder = function () {
         window.webkit.messageHandlers.changeRecordDirectory.postMessage({});
         return;
     }
-    showAlert('默认录音文件夹修改仅在 Mac 应用内可用。', 'info');
+    showAlert(i18n.t('alert.folder_change_mac_only'), 'info');
 };
 
 window.saveDisplaySettings = async function (options = {}) {
     const { showSuccess = true } = options;
     const config = normalizeDisplayConfig({
+        language: document.getElementById('display-language')?.value,
         appearanceMode: document.getElementById('display-appearance-mode')?.value
     });
 
+    const langChanged = config.language !== i18n.currentLang;
+
     if (!hasNativeHandler('saveDisplayConfig')) {
         state.display.config = config;
+        if (langChanged) {
+            i18n.init(config.language);
+            i18n.applyToDOM();
+            renderSettingsInfo();
+            renderRecordings();
+        }
         applyThemePreference();
-        renderSettingsInfo();
-        showAlert('当前环境不支持保存显示设置。', 'warning');
+        if (showSuccess) {
+            showAlert(i18n.t('alert.display_not_supported'), 'warning');
+        }
         return;
     }
 
     try {
         const result = await callNative('saveDisplayConfig', { config });
         if (!result.success) {
-            throw new Error(result.error || '保存失败');
+            throw new Error(result.error || 'save failed');
         }
         state.display.config = normalizeDisplayConfig(result.config || config);
+        if (langChanged) {
+            i18n.init(state.display.config.language);
+            i18n.applyToDOM();
+            renderSettingsInfo();
+            renderRecordings();
+        }
         applyThemePreference();
         renderSettingsInfo();
         if (showSuccess) {
-            showAlert('显示设置已保存。', 'success');
+            showAlert(i18n.t('alert.display_saved'), 'success');
         }
     } catch (error) {
         console.error(error);
-        showAlert(error.message || '保存显示设置失败', 'danger');
+        showAlert(error.message || i18n.t('alert.display_save_failed'), 'danger');
     }
 };
 
@@ -1374,36 +1463,36 @@ async function saveDesktopExecutorSettings(options = {}) {
     if (!hasNativeHandler('saveDesktopExecutorConfig')) {
         state.desktopExecutor.config = config;
         renderSettingsInfo();
-        showAlert('当前环境不支持保存桌面执行器设置。', 'warning');
+        showAlert(i18n.t('alert.executor_not_supported'), 'warning');
         return;
     }
 
     try {
         const result = await callNative('saveDesktopExecutorConfig', { config });
         if (!result.success) {
-            throw new Error(result.error || '保存失败');
+            throw new Error(result.error || 'save failed');
         }
         state.desktopExecutor.config = normalizeDesktopExecutorConfig(result.config || config);
         renderSettingsInfo();
         if (showSuccess) {
-            showAlert('桌面执行器设置已保存。', 'success');
+            showAlert(i18n.t('alert.executor_saved'), 'success');
         }
     } catch (error) {
         console.error(error);
-        showAlert(error.message || '保存桌面执行器设置失败', 'danger');
+        showAlert(error.message || i18n.t('alert.executor_save_failed'), 'danger');
     }
 }
 
 async function testDesktopExecutorConnection() {
     if (!hasNativeHandler('testDesktopExecutorConnection')) {
-        showAlert('当前环境不支持测试桌面执行器连接。', 'warning');
+        showAlert(i18n.t('alert.executor_test_not_supported'), 'warning');
         return;
     }
 
     state.desktopExecutor.status = {
         ...createDefaultDesktopExecutorStatus(),
         state: 'testing',
-        message: '正在连接 macos-mcp...'
+        message: i18n.t('settings.executor.connecting')
     };
     renderDesktopExecutorStatus();
 
@@ -1424,18 +1513,18 @@ async function testDesktopExecutorConnection() {
         });
         // #endregion
         if (!result.success) {
-            throw new Error(result.error || '连接失败');
+            throw new Error(result.error || i18n.t('settings.executor.connect_failed'));
         }
         state.desktopExecutor.status = {
             state: 'connected',
-            message: result.message || '已连接',
+            message: result.message || i18n.t('settings.executor.connected'),
             serverName: result.serverName || '',
             serverVersion: result.serverVersion || '',
             toolCount: Number(result.toolCount || 0),
             toolNames: Array.isArray(result.toolNames) ? result.toolNames : []
         };
         renderDesktopExecutorStatus();
-        showAlert(result.message || '桌面执行器连接成功。', 'success');
+        showAlert(result.message || i18n.t('alert.executor_connected'), 'success');
     } catch (error) {
         console.error(error);
         // #region debug-point A:test-error
@@ -1446,10 +1535,10 @@ async function testDesktopExecutorConnection() {
         state.desktopExecutor.status = {
             ...createDefaultDesktopExecutorStatus(),
             state: 'failed',
-            message: error.message || '连接失败'
+            message: error.message || i18n.t('settings.executor.connect_failed')
         };
         renderDesktopExecutorStatus();
-        showAlert(error.message || '桌面执行器连接失败', 'danger');
+        showAlert(error.message || i18n.t('alert.executor_connect_failed'), 'danger');
     }
 }
 
@@ -1493,24 +1582,24 @@ window.saveAnalysisSettings = async function (options = {}) {
     if (!hasNativeHandler('saveAnalysisConfig')) {
         state.analysis.config = config;
         renderSettingsInfo();
-        showAlert('当前环境不支持保存分析设置。', 'warning');
+        showAlert(i18n.t('alert.analysis_not_supported'), 'warning');
         return;
     }
 
     try {
         const result = await callNative('saveAnalysisConfig', { config });
         if (!result.success) {
-            throw new Error(result.error || '保存失败');
+            throw new Error(result.error || 'save failed');
         }
         state.analysis.config = normalizeAnalysisConfig(result.config || config);
         renderSettingsInfo();
         renderRecordings();
         if (showSuccess) {
-            showAlert('分析设置已保存。', 'success');
+            showAlert(i18n.t('alert.analysis_saved'), 'success');
         }
     } catch (error) {
         console.error(error);
-        showAlert(error.message || '保存分析设置失败', 'danger');
+        showAlert(error.message || i18n.t('alert.analysis_save_failed'), 'danger');
     }
 };
 
@@ -1542,7 +1631,7 @@ window.runAnalysisForRecording = async function (encodedPath, target, event) {
     try {
         const result = await callNative('runAnalysis', { path, target });
         if (!result.success) {
-            throw new Error(result.error || '分析发起失败');
+            throw new Error(result.error || i18n.t('alert.analyze_failed'));
         }
         if (result.message) {
             showAlert(result.message, target === 'ima' ? 'success' : 'info');
@@ -1550,7 +1639,7 @@ window.runAnalysisForRecording = async function (encodedPath, target, event) {
         await loadAllFiles(true);
     } catch (error) {
         console.error(error);
-        showAlert(error.message || '分析发起失败', 'danger');
+        showAlert(error.message || i18n.t('alert.analyze_failed'), 'danger');
         await loadAllFiles(true);
     }
 };
@@ -1570,17 +1659,17 @@ async function deleteRecordingsByPaths(paths) {
         state.recordings.selectedPaths = new Set();
         state.recordings.openRowMenuPath = null;
         state.recordings.openSelectionMoreMenu = false;
-        showAlert(paths.length > 1 ? `已删除 ${paths.length} 条录音。` : '录音已删除。', 'success');
+        showAlert(paths.length > 1 ? i18n.t('alert.delete_multi_done', paths.length) : i18n.t('alert.delete_single_done'), 'success');
         await loadAllFiles(true);
     } catch (error) {
         console.error(error);
-        showAlert(error.message || '删除失败', 'danger');
+        showAlert(error.message || i18n.t('alert.delete_failed'), 'danger');
     }
 }
 
 window.deleteRecording = async function (encodedPath) {
     const path = decodeURIComponent(encodedPath);
-    if (!confirm('确认删除这条录音吗？此操作不可撤销。')) return;
+    if (!confirm(i18n.t('alert.delete_single_confirm'))) return;
     await deleteRecordingsByPaths([path]);
 };
 
@@ -1589,8 +1678,8 @@ window.deleteSelectedRecordings = async function () {
     if (selectedFiles.length === 0) return;
 
     const message = selectedFiles.length === 1
-        ? '确认删除这条录音吗？此操作不可撤销。'
-        : `确认删除选中的 ${selectedFiles.length} 条录音吗？此操作不可撤销。`;
+        ? i18n.t('alert.delete_single_confirm')
+        : i18n.t('alert.delete_multi_confirm', selectedFiles.length);
 
     if (!confirm(message)) return;
     await deleteRecordingsByPaths(selectedFiles.map((file) => file.path));
@@ -1601,7 +1690,7 @@ window['renameRecording'] = async function (encodedPath) {
     const current = state.recordings.files.find((file) => file.path === path);
     if (!current) return;
 
-    const nextName = prompt('请输入新的录音名称', current.name);
+    const nextName = prompt(i18n.t('alert.rename_prompt'), current.name);
     if (!nextName || nextName.trim() === '' || nextName === current.name) return;
 
     try {
@@ -1609,13 +1698,13 @@ window['renameRecording'] = async function (encodedPath) {
         state.recordings.openRowMenuPath = null;
         const result = await callNative('renameRecording', { oldPath: path, newName: nextName.trim() });
         if (!result.success) {
-            throw new Error(result.error || '重命名失败');
+            throw new Error(result.error || 'rename failed');
         }
-        showAlert('录音已重命名。', 'success');
+        showAlert(i18n.t('alert.rename_done'), 'success');
         await loadAllFiles(true);
     } catch (error) {
         console.error(error);
-        showAlert(error.message || '重命名失败', 'danger');
+        showAlert(error.message || i18n.t('alert.rename_failed'), 'danger');
     }
 };
 
@@ -1633,13 +1722,13 @@ window.triggerImport = function () {
         return;
     }
 
-    showAlert('导入仅在 Mac 应用内可用。', 'info');
+    showAlert(i18n.t('alert.import_mac_only'), 'info');
 };
 
 window.onImportFinished = function (importedCount, skippedCount) {
-    const parts = [`已导入 ${importedCount} 个文件`];
+    const parts = [i18n.t('alert.import_done', importedCount)];
     if (skippedCount > 0) {
-        parts.push(`跳过 ${skippedCount} 个`);
+        parts.push(i18n.t('alert.import_skipped', skippedCount));
     }
     showAlert(parts.join('，') + '。', 'success');
     loadAllFiles(true);
@@ -1648,15 +1737,15 @@ window.onImportFinished = function (importedCount, skippedCount) {
 window.triggerRecordNow = function () {
     const button = document.getElementById('btn-record-now');
     if (!window.webkit?.messageHandlers) {
-        showAlert('录音仅在 Mac 应用内可用。', 'info');
+        showAlert(i18n.t('alert.record_mac_only'), 'info');
         return;
     }
 
     if (state.isRecording) {
-        if (button) button.textContent = '停止中...';
+        if (button) button.textContent = i18n.t('rec.stopping');
         window.webkit.messageHandlers.stopRecording.postMessage({});
     } else {
-        if (button) button.textContent = '启动中...';
+        if (button) button.textContent = i18n.t('rec.starting');
         window.webkit.messageHandlers.startRecording.postMessage({});
     }
 };

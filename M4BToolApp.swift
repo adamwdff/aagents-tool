@@ -452,20 +452,25 @@ enum DisplayMode: String, Codable {
 }
 
 struct DisplayConfig: Codable {
+    var language: String
     var appearanceMode: DisplayMode
 
-    static let `default` = DisplayConfig(appearanceMode: .system)
+    static let `default` = DisplayConfig(language: "en", appearanceMode: .system)
 
-    init(appearanceMode: DisplayMode) {
+    init(language: String = "en", appearanceMode: DisplayMode) {
+        self.language = language
         self.appearanceMode = appearanceMode
     }
 
     enum CodingKeys: String, CodingKey {
+        case language
         case appearanceMode
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedLang = try container.decodeIfPresent(String.self, forKey: .language) ?? DisplayConfig.default.language
+        language = (decodedLang == "zh") ? "zh" : "en"
         let decodedMode = try container.decodeIfPresent(String.self, forKey: .appearanceMode) ?? DisplayConfig.default.appearanceMode.rawValue
         appearanceMode = DisplayMode.normalize(decodedMode)
     }
@@ -2021,6 +2026,7 @@ extension AppDelegate: WKScriptMessageHandler {
 
     func displayConfigPayload() -> [String: Any] {
         [
+            "language": displayConfig.language,
             "appearanceMode": displayConfig.appearanceMode.rawValue
         ]
     }
@@ -2133,7 +2139,9 @@ extension AppDelegate: WKScriptMessageHandler {
 
     func saveDisplayConfig(from rawConfig: [String: Any], requestId: String) {
         let appearanceMode = DisplayMode.normalize(rawConfig["appearanceMode"] as? String ?? "")
-        displayConfig = DisplayConfig(appearanceMode: appearanceMode)
+        let rawLang = (rawConfig["language"] as? String ?? "en")
+        let language = (rawLang == "zh") ? "zh" : "en"
+        displayConfig = DisplayConfig(language: language, appearanceMode: appearanceMode)
         persistDisplayConfig()
         respondToNativeRequest(requestId: requestId, payload: ["success": true, "config": displayConfigPayload()])
     }

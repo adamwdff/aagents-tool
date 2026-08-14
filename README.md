@@ -87,6 +87,10 @@ Available actions:
 - `Preview`
 - `Reveal in Finder`
 
+## Internationalization
+
+The UI supports English and Chinese, with English as the default language. Switch in Settings > Display > Language. Translation strings are in `web/assets/js/i18n.js`.
+
 Removed from the active product scope:
 
 - Google login
@@ -102,6 +106,7 @@ Removed from the active product scope:
 ```text
 M4BToolApp.swift      Native app source
 web/                  Embedded UI resources
+web/assets/js/i18n.js Translation dictionaries (en/zh)
 make-app.sh           App packaging
 make-dmg.sh           DMG packaging
 build/                Generated artifacts
@@ -113,5 +118,3 @@ build/                Generated artifacts
 - edit `M4BToolApp.swift` for native integrations
 - rebuild the app after Swift changes
 - rebuild the DMG only when release artifacts need refreshing
-
-For a Chinese overview, see [README_CN.md](README_CN.md).
