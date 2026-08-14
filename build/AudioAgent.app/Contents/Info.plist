@@ -14,8 +14,6 @@
     <string>AudioAgent needs access to the microphone for recording audio.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>AudioAgent needs screen/audio capture permission to record system sound alongside your microphone.</string>
-    <key>NSCalendarsUsageDescription</key>
-    <string>AudioAgent needs calendar access to schedule meeting events.</string>
     <key>CFBundleShortVersionString</key>
     <string>2.2.0</string>
     <key>CFBundleIconFile</key>

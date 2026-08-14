@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AudioAgent Unified Workflow Preview</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --bg-app: #f5f5f7;
+            --bg-panel: rgba(255, 255, 255, 0.8);
+            --text-primary: #1d1d1f;
+            --text-secondary: #6e6e73;
+            --text-tertiary: #8e8e93;
+            --border-subtle: rgba(60, 60, 67, 0.12);
+            --accent-blue: #0071e3;
+            --accent-blue-soft: rgba(0, 113, 227, 0.12);
+            --accent-red: #ff3b30;
+            --accent-red-soft: rgba(255, 59, 48, 0.12);
+            --accent-green: #28c840;
+            --accent-green-soft: rgba(40, 200, 64, 0.12);
+            --accent-orange: #ff9f0a;
+            --shadow-panel: 0 12px 34px rgba(0, 0, 0, 0.07);
+            --shadow-focus: 0 0 0 4px rgba(0, 113, 227, 0.14);
+            --radius-xl: 24px;
+            --radius-lg: 18px;
+            --radius-md: 14px;
+            --radius-sm: 10px;
+            --radius-pill: 999px;
+            --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            min-height: 100%;
+        }
+
+        body {
+            font-family: var(--font-family);
+            color: var(--text-primary);
+            background:
+                radial-gradient(circle at top left, rgba(0, 113, 227, 0.08), transparent 24%),
+                radial-gradient(circle at top right, rgba(255, 159, 10, 0.08), transparent 20%),
+                var(--bg-app);
+        }
+
+        button {
+            font: inherit;
+        }
+
+        .app {
+            max-width: 1180px;
+            margin: 0 auto;
+            padding: 24px 24px 40px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 18px;
+            padding: 18px 20px;
+            background: rgba(255, 255, 255, 0.72);
+            border: 1px solid var(--border-subtle);
+            border-radius: 20px;
+            box-shadow: var(--shadow-panel);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+
+        .brand {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .brand-eyebrow {
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+        }
+
+        .brand-title {
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .brand-note {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .segmented {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.82);
+        }
+
+        .segment {
+            height: 34px;
+            padding: 0 14px;
+            border: 0;
+            border-radius: var(--radius-pill);
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .segment.active {
+            background: #fff;
+            color: var(--text-primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        }
+
+        .ghost-btn,
+        .primary-btn,
+        .mini-btn {
+            height: 40px;
+            padding: 0 14px;
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.84);
+            color: var(--text-primary);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .primary-btn {
+            color: #fff;
+            background: linear-gradient(180deg, #ff655f, #f43e33);
+            border-color: rgba(255, 59, 48, 0.16);
+        }
+
+        .mini-btn {
+            height: 34px;
+            padding: 0 12px;
+            border-radius: 10px;
+            font-size: 13px;
+        }
+
+        .page {
+            display: none;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        .hero,
+        .panel,
+        .settings-card,
+        .focus-card {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-panel);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+
+        .hero {
+            display: grid;
+            grid-template-columns: 1.1fr 0.9fr;
+            gap: 18px;
+            padding: 28px;
+            margin-bottom: 18px;
+        }
+
+        .hero-title {
+            margin: 0 0 10px;
+            font-size: 34px;
+            line-height: 1.05;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+        }
+
+        .hero-note {
+            margin: 0;
+            max-width: 560px;
+            font-size: 15px;
+            line-height: 1.6;
+            color: var(--text-secondary);
+        }
+
+        .context-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 18px;
+        }
+
+        .context-chip,
+        .status-pill,
+        .filter-pill,
+        .live-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 32px;
+            padding: 0 12px;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.84);
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .live-pill {
+            color: #d92c22;
+            background: var(--accent-red-soft);
+            border-color: rgba(255, 59, 48, 0.14);
+        }
+
+        .live-dot,
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .live-dot {
+            background: var(--accent-red);
+            box-shadow: 0 0 0 6px rgba(255, 59, 48, 0.12);
+        }
+
+        .status-dot.none {
+            background: #b6b6bb;
+        }
+
+        .status-dot.queue {
+            background: var(--accent-blue);
+        }
+
+        .status-dot.progress {
+            background: var(--accent-orange);
+        }
+
+        .status-dot.done {
+            background: var(--accent-green);
+        }
+
+        .focus-card {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 22px;
+        }
+
+        .focus-title {
+            margin-bottom: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+        }
+
+        .record-clock {
+            font-size: 48px;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+
+        .record-meta {
+            font-size: 14px;
+            line-height: 1.6;
+            color: var(--text-secondary);
+        }
+
+        .focus-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .panel,
+        .settings-card {
+            padding: 22px;
+        }
+
+        .panel-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+
+        .section-title,
+        .setting-title {
+            margin: 0 0 6px;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .section-note,
+        .setting-note {
+            margin: 0;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .panel-tools {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .search {
+            display: flex;
+            align-items: center;
+            min-width: 280px;
+            height: 40px;
+            padding: 0 14px;
+            border: 1px solid rgba(0, 113, 227, 0.22);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: var(--shadow-focus);
+            color: var(--text-tertiary);
+            font-size: 14px;
+        }
+
+        .filters {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .filter-pill.active {
+            color: #005bb8;
+            background: var(--accent-blue-soft);
+            border-color: rgba(0, 113, 227, 0.16);
+        }
+
+        .list-head {
+            display: grid;
+            grid-template-columns: minmax(340px, 1.7fr) 140px 160px 240px;
+            gap: 12px;
+            padding-bottom: 10px;
+            color: var(--text-tertiary);
+            font-size: 12px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .record-row {
+            display: grid;
+            grid-template-columns: minmax(340px, 1.7fr) 140px 160px 240px;
+            gap: 12px;
+            align-items: center;
+            min-height: 84px;
+            margin-bottom: 10px;
+            padding: 14px;
+            border: 1px solid transparent;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.58);
+        }
+
+        .record-row.highlight {
+            background: rgba(255, 250, 240, 0.92);
+            border-color: rgba(255, 159, 10, 0.16);
+        }
+
+        .row-main,
+        .col-block {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            justify-content: center;
+        }
+
+        .item-title,
+        .setting-name {
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .item-meta,
+        .setting-desc,
+        .col-muted {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .row-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .status-pill.done {
+            color: #1f8f34;
+            background: var(--accent-green-soft);
+            border-color: rgba(40, 200, 64, 0.14);
+        }
+
+        .status-pill.queue {
+            color: #005bb8;
+            background: var(--accent-blue-soft);
+            border-color: rgba(0, 113, 227, 0.14);
+        }
+
+        .status-pill.progress {
+            color: #ad6a00;
+            background: rgba(255, 159, 10, 0.12);
+            border-color: rgba(255, 159, 10, 0.16);
+        }
+
+        .settings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 18px;
+        }
+
+        .setting-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 16px 0;
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        .setting-row:first-of-type {
+            padding-top: 0;
+            border-top: 0;
+        }
+
+        @media (max-width: 980px) {
+            .topbar,
+            .hero,
+            .settings-grid {
+                display: grid;
+                grid-template-columns: 1fr;
+            }
+
+            .toolbar,
+            .panel-tools,
+            .row-actions {
+                justify-content: flex-start;
+            }
+
+            .list-head,
+            .record-row {
+                grid-template-columns: 1.5fr 120px 160px;
+            }
+
+            .row-actions {
+                grid-column: 1 / -1;
+            }
+        }
+
+        @media (max-width: 760px) {
+            .app {
+                padding: 16px 16px 32px;
+            }
+
+            .search {
+                min-width: 0;
+                width: 100%;
+            }
+
+            .list-head {
+                display: none;
+            }
+
+            .record-row {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main class="app">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-eyebrow">AudioAgent</div>
+                <div class="brand-title">录音</div>
+                <div class="brand-note">在一个地方完成录音、试听和分析。</div>
+            </div>
+            <div class="toolbar">
+                <div class="segmented" role="tablist" aria-label="Views">
+                    <button class="segment active" data-target="workspace">录音</button>
+                    <button class="segment" data-target="settings">设置</button>
+                </div>
+            </div>
+        </header>
+
+        <section id="page-workspace" class="page active">
+            <section class="hero">
+                <div>
+                    <h1 class="hero-title">随时开始录音。</h1>
+                    <p class="hero-note">录音完成后可直接试听、查看结果或发起分析。</p>
+                    <div class="context-row">
+                        <div class="context-chip">保存位置: ~/Library/Application Support/AudioAgent/Recordings</div>
+                        <div class="context-chip">自动分析: 已开启</div>
+                    </div>
+                </div>
+                <div class="focus-card">
+                    <div>
+                        <div class="focus-title">录音中</div>
+                        <div class="live-pill"><span class="live-dot"></span> 正在录音</div>
+                        <div class="record-clock">00:18:42</div>
+                        <div class="record-meta">系统音频采集中<br>将保存到默认文件夹</div>
+                    </div>
+                    <div class="focus-actions">
+                        <button class="primary-btn">停止录音</button>
+                        <button class="ghost-btn">打开文件夹</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2 class="section-title">录音列表</h2>
+                    </div>
+                    <div class="panel-tools">
+                        <div class="search">搜索录音</div>
+                        <div class="filters">
+                            <div class="filter-pill active">全部</div>
+                            <div class="filter-pill">待分析</div>
+                            <div class="filter-pill">分析中</div>
+                            <div class="filter-pill">已完成</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="list-head">
+                    <div>录音</div>
+                    <div>时长</div>
+                    <div>分析状态</div>
+                    <div>操作</div>
+                </div>
+
+                <div class="record-row highlight">
+                    <div class="row-main">
+                        <div class="item-title">Board Sync 2026-06-21.m4a</div>
+                        <div class="item-meta">今天 09:42 · 刚录制完成 · Default folder</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="item-title">42 min</div>
+                        <div class="col-muted">86.4 MB</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="status-pill queue"><span class="status-dot queue"></span> 排队中</div>
+                    </div>
+                    <div class="row-actions">
+                        <button class="mini-btn">试听</button>
+                        <button class="mini-btn">分析</button>
+                        <button class="mini-btn">打开结果</button>
+                    </div>
+                </div>
+
+                <div class="record-row">
+                    <div class="row-main">
+                        <div class="item-title">Weekly Product Review.mp3</div>
+                        <div class="item-meta">昨天 16:18 · Imported</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="item-title">58 min</div>
+                        <div class="col-muted">112.8 MB</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="status-pill done"><span class="status-dot done"></span> 已完成</div>
+                    </div>
+                    <div class="row-actions">
+                        <button class="mini-btn">试听</button>
+                        <button class="mini-btn">重新分析</button>
+                        <button class="mini-btn">打开结果</button>
+                    </div>
+                </div>
+
+                <div class="record-row">
+                    <div class="row-main">
+                        <div class="item-title">Research Interview - Alice Chen.wav</div>
+                        <div class="item-meta">昨天 21:03 · Imported</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="item-title">1 hr 12 min</div>
+                        <div class="col-muted">486.2 MB</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="status-pill"><span class="status-dot none"></span> 未分析</div>
+                    </div>
+                    <div class="row-actions">
+                        <button class="mini-btn">试听</button>
+                        <button class="mini-btn">分析</button>
+                        <button class="mini-btn">打开位置</button>
+                    </div>
+                </div>
+
+                <div class="record-row">
+                    <div class="row-main">
+                        <div class="item-title">Customer Workshop Capture.m4b</div>
+                        <div class="item-meta">Jun 20 13:25 · Default folder</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="item-title">33 min</div>
+                        <div class="col-muted">74.1 MB</div>
+                    </div>
+                    <div class="col-block">
+                        <div class="status-pill progress"><span class="status-dot progress"></span> 分析中</div>
+                    </div>
+                    <div class="row-actions">
+                        <button class="mini-btn">试听</button>
+                        <button class="mini-btn">查看队列</button>
+                    </div>
+                </div>
+            </section>
+        </section>
+
+        <section id="page-settings" class="page">
+            <div class="settings-grid">
+                <section class="settings-card">
+                    <h2 class="setting-title">存储</h2>
+                    <p class="setting-note">设置新录音的保存位置。</p>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">默认录音文件夹</div>
+                            <div class="setting-desc">~/Library/Application Support/AudioAgent/Recordings</div>
+                        </div>
+                        <button class="mini-btn">更改</button>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">在 Finder 中打开</div>
+                            <div class="setting-desc">快速打开当前默认保存目录</div>
+                        </div>
+                        <button class="mini-btn">打开</button>
+                    </div>
+                </section>
+
+                <section class="settings-card">
+                    <h2 class="setting-title">分析</h2>
+                    <p class="setting-note">管理分析服务和自动化选项。</p>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">默认分析目标</div>
+                            <div class="setting-desc">IMA 已启用，Hermes 已预留</div>
+                        </div>
+                        <button class="mini-btn">管理</button>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">录音后自动分析</div>
+                            <div class="setting-desc">录音结束后自动进入分析队列</div>
+                        </div>
+                        <button class="mini-btn">已开启</button>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">诊断</div>
+                            <div class="setting-desc">查看版本、构建信息与调试入口</div>
+                        </div>
+                        <button class="mini-btn">打开</button>
+                    </div>
+                </section>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const segments = document.querySelectorAll('.segment');
+        const pages = {
+            workspace: document.getElementById('page-workspace'),
+            settings: document.getElementById('page-settings')
+        };
+
+        segments.forEach((button) => {
+            button.addEventListener('click', () => {
+                const target = button.dataset.target;
+                segments.forEach((item) => item.classList.toggle('active', item === button));
+                Object.entries(pages).forEach(([key, page]) => {
+                    page.classList.toggle('active', key === target);
+                });
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AudioAgent - 列表操作简化预览</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --bg-app: #f5f5f7;
+            --bg-panel: rgba(255, 255, 255, 0.82);
+            --bg-elevated: rgba(255, 255, 255, 0.96);
+            --text-primary: #1d1d1f;
+            --text-secondary: #6e6e73;
+            --text-tertiary: #8e8e93;
+            --border-subtle: rgba(60, 60, 67, 0.12);
+            --accent-blue: #0071e3;
+            --accent-blue-soft: rgba(0, 113, 227, 0.12);
+            --accent-red: #ff3b30;
+            --accent-red-soft: rgba(255, 59, 48, 0.12);
+            --accent-green: #28c840;
+            --accent-green-soft: rgba(40, 200, 64, 0.12);
+            --accent-orange: #ff9f0a;
+            --accent-orange-soft: rgba(255, 159, 10, 0.12);
+            --shadow-panel: 0 12px 34px rgba(0, 0, 0, 0.07);
+            --shadow-focus: 0 0 0 4px rgba(0, 113, 227, 0.14);
+            --radius-xl: 24px;
+            --radius-lg: 18px;
+            --radius-md: 14px;
+            --radius-sm: 10px;
+            --radius-pill: 999px;
+            --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            min-height: 100%;
+        }
+
+        body {
+            font-family: var(--font-family);
+            color: var(--text-primary);
+            background:
+                radial-gradient(circle at top left, rgba(0, 113, 227, 0.08), transparent 24%),
+                radial-gradient(circle at top right, rgba(255, 159, 10, 0.08), transparent 20%),
+                var(--bg-app);
+        }
+
+        button,
+        input {
+            font: inherit;
+        }
+
+        .app {
+            max-width: 1160px;
+            margin: 0 auto;
+            padding: 24px 24px 40px;
+        }
+
+        .topbar,
+        .hero,
+        .panel {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-panel);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 18px;
+            padding: 18px 20px;
+        }
+
+        .brand {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .brand-eyebrow {
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+        }
+
+        .brand-title {
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .brand-note {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .segmented {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.82);
+        }
+
+        .segment {
+            height: 34px;
+            padding: 0 14px;
+            border: 0;
+            border-radius: var(--radius-pill);
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: default;
+        }
+
+        .segment.active {
+            background: #fff;
+            color: var(--text-primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        }
+
+        .hero {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: 18px;
+            margin-bottom: 18px;
+            padding: 28px;
+        }
+
+        .hero-title {
+            margin: 0 0 10px;
+            font-size: 34px;
+            line-height: 1.05;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+        }
+
+        .hero-note {
+            margin: 0;
+            max-width: 540px;
+            font-size: 15px;
+            line-height: 1.6;
+            color: var(--text-secondary);
+        }
+
+        .context-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 18px;
+        }
+
+        .context-chip,
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 32px;
+            padding: 0 12px;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.84);
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .hero-side {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 22px;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            background: rgba(255, 255, 255, 0.48);
+        }
+
+        .hero-side-label {
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+        }
+
+        .hero-side-value {
+            font-size: 48px;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+
+        .hero-side-meta {
+            font-size: 14px;
+            line-height: 1.6;
+            color: var(--text-secondary);
+        }
+
+        .hero-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .primary-btn,
+        .ghost-btn,
+        .tool-btn,
+        .icon-btn,
+        .danger-btn {
+            height: 40px;
+            padding: 0 14px;
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.9);
+            color: var(--text-primary);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .primary-btn {
+            color: #fff;
+            border-color: rgba(255, 59, 48, 0.16);
+            background: linear-gradient(180deg, #ff655f, #f43e33);
+        }
+
+        .tool-btn,
+        .danger-btn,
+        .icon-btn {
+            height: 34px;
+            padding: 0 12px;
+            font-size: 13px;
+            border-radius: 10px;
+        }
+
+        .danger-btn {
+            color: #a5221a;
+            background: rgba(255, 59, 48, 0.08);
+            border-color: rgba(255, 59, 48, 0.14);
+        }
+
+        .tool-btn[disabled],
+        .icon-btn[disabled],
+        .danger-btn[disabled] {
+            opacity: 0.42;
+            color: var(--text-tertiary);
+            background: rgba(255, 255, 255, 0.62);
+            border-color: rgba(60, 60, 67, 0.08);
+            pointer-events: none;
+        }
+
+        .icon-btn {
+            width: 34px;
+            min-width: 34px;
+            padding: 0;
+            color: var(--text-secondary);
+        }
+
+        .panel {
+            padding: 22px;
+        }
+
+        .panel-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+
+        .section-title {
+            margin: 0 0 6px;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .section-note {
+            margin: 0;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .panel-tools {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .search {
+            display: flex;
+            align-items: center;
+            min-width: 280px;
+            height: 40px;
+            padding: 0 14px;
+            border: 1px solid rgba(0, 113, 227, 0.22);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: var(--shadow-focus);
+            color: var(--text-tertiary);
+            font-size: 14px;
+        }
+
+        .selection-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+            padding: 12px 14px;
+            border: 1px solid rgba(0, 113, 227, 0.14);
+            border-radius: 16px;
+            background: rgba(0, 113, 227, 0.07);
+        }
+
+        .selection-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .selection-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: #005bb8;
+        }
+
+        .selection-title {
+            font-size: 15px;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .selection-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .list-head,
+        .record-row {
+            display: grid;
+            grid-template-columns: 40px minmax(360px, 1.7fr) 110px 140px;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .list-head {
+            padding: 0 8px 10px;
+            color: var(--text-tertiary);
+            font-size: 12px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .record-row {
+            min-height: 76px;
+            margin-bottom: 10px;
+            padding: 0 8px;
+            border: 1px solid transparent;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.58);
+        }
+
+        .record-row.selected {
+            border-color: rgba(0, 113, 227, 0.16);
+            background: rgba(255, 255, 255, 0.92);
+        }
+
+        .checkbox-cell {
+            display: flex;
+            justify-content: center;
+        }
+
+        .checkbox {
+            width: 18px;
+            height: 18px;
+            margin: 0;
+            accent-color: var(--accent-blue);
+        }
+
+        .title-cell,
+        .meta-cell {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            min-width: 0;
+        }
+
+        .title-line {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .item-title {
+            min-width: 0;
+            font-size: 15px;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .title-inline-tag {
+            display: inline-flex;
+            align-items: center;
+            min-height: 24px;
+            padding: 0 8px;
+            border-radius: var(--radius-pill);
+            background: rgba(0, 113, 227, 0.08);
+            color: #005bb8;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .item-meta,
+        .meta-muted {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .status-pill.pending {
+            color: #005bb8;
+            background: var(--accent-blue-soft);
+            border-color: rgba(0, 113, 227, 0.14);
+        }
+
+        .status-pill.progress {
+            color: #9a6200;
+            background: var(--accent-orange-soft);
+            border-color: rgba(255, 159, 10, 0.16);
+        }
+
+        .status-pill.done {
+            color: #1f8f34;
+            background: var(--accent-green-soft);
+            border-color: rgba(40, 200, 64, 0.16);
+        }
+
+        .status-pill.none {
+            color: #4a4a4f;
+            background: rgba(120, 120, 128, 0.12);
+            border-color: rgba(120, 120, 128, 0.16);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .status-dot.pending {
+            background: var(--accent-blue);
+        }
+
+        .status-dot.progress {
+            background: var(--accent-orange);
+        }
+
+        .status-dot.done {
+            background: var(--accent-green);
+        }
+
+        .status-dot.none {
+            background: #7c7c80;
+        }
+
+        .footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 12px;
+            color: var(--text-secondary);
+            font-size: 13px;
+        }
+
+        @media (max-width: 980px) {
+            .hero,
+            .topbar,
+            .selection-bar {
+                display: grid;
+                grid-template-columns: 1fr;
+            }
+
+            .selection-actions,
+            .panel-tools,
+            .hero-actions {
+                justify-content: flex-start;
+            }
+
+            .list-head,
+            .record-row {
+                grid-template-columns: 40px minmax(220px, 1fr) 100px 120px;
+            }
+        }
+
+        @media (max-width: 760px) {
+            .app {
+                padding: 16px 16px 32px;
+            }
+
+            .list-head {
+                display: none;
+            }
+
+            .record-row {
+                grid-template-columns: 32px 1fr;
+                gap: 10px;
+                padding: 12px;
+            }
+
+            .meta-cell {
+                grid-column: 2;
+            }
+
+            .status-cell {
+                grid-column: 2;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main class="app">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-eyebrow">AudioAgent</div>
+                <div class="brand-title">录音</div>
+                <div class="brand-note">列表操作减压预览</div>
+            </div>
+            <div class="segmented">
+                <button class="segment active">录音</button>
+                <button class="segment">设置</button>
+            </div>
+        </header>
+
+        <section class="hero">
+            <div>
+                <h1 class="hero-title">随时开始录音。</h1>
+                <p class="hero-note">录音完成后统一落到同一列表，常用动作不再堆在每一行尾部。</p>
+                <div class="context-row">
+                    <div class="context-chip">保存位置: /Users/demo/Documents/recordfile</div>
+                    <div class="context-chip">自动分析: IMA</div>
+                </div>
+            </div>
+            <div class="hero-side">
+                <div>
+                    <div class="hero-side-label">录音中</div>
+                    <div class="hero-side-value">00:48</div>
+                    <div class="hero-side-meta">系统音频采集中<br>录音结束后自动进入列表</div>
+                </div>
+                <div class="hero-actions">
+                    <button class="primary-btn">停止录音</button>
+                    <button class="ghost-btn">导入音频</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head">
+                <div>
+                    <h2 class="section-title">录音列表</h2>
+                    <p class="section-note">常用动作上收，列表只保留内容和状态。</p>
+                </div>
+                <div class="panel-tools">
+                    <div class="search">搜索录音</div>
+                </div>
+            </div>
+
+            <div class="selection-bar">
+                <div class="selection-meta">
+                    <div class="selection-label">已选 2 项</div>
+                    <div class="selection-title">多选时仅支持删除</div>
+                </div>
+                <div class="selection-actions">
+                    <button class="tool-btn" disabled>试听</button>
+                    <button class="tool-btn" disabled>分析</button>
+                    <button class="tool-btn" disabled>更多 ▾</button>
+                    <button class="danger-btn">删除</button>
+                </div>
+            </div>
+
+            <div class="list-head">
+                <div></div>
+                <div>录音</div>
+                <div>时长</div>
+                <div>分析状态</div>
+            </div>
+
+            <div class="record-row selected">
+                <div class="checkbox-cell">
+                    <input class="checkbox" type="checkbox" checked>
+                </div>
+                <div class="title-cell">
+                    <div class="title-line">
+                        <div class="item-title">客户沟通录音_2026-06-21_10-32.m4a</div>
+                        <div class="title-inline-tag">最新</div>
+                    </div>
+                    <div class="item-meta">今天 10:32 · 会议记录 · 26.4 MB</div>
+                </div>
+                <div class="meta-cell">
+                    <div class="item-title">12:48</div>
+                    <div class="meta-muted">标准录音</div>
+                </div>
+                <div class="status-cell">
+                    <div class="status-pill progress"><span class="status-dot progress"></span>分析中</div>
+                </div>
+            </div>
+
+            <div class="record-row selected">
+                <div class="checkbox-cell">
+                    <input class="checkbox" type="checkbox" checked>
+                </div>
+                <div class="title-cell">
+                    <div class="title-line">
+                        <div class="item-title">产品复盘.m4a</div>
+                        <button class="icon-btn">⋯</button>
+                    </div>
+                    <div class="item-meta">昨天 18:05 · 导入音频 · 14.2 MB</div>
+                </div>
+                <div class="meta-cell">
+                    <div class="item-title">08:16</div>
+                    <div class="meta-muted">导入</div>
+                </div>
+                <div class="status-cell">
+                    <div class="status-pill done"><span class="status-dot done"></span>已完成</div>
+                </div>
+            </div>
+
+            <div class="record-row">
+                <div class="checkbox-cell">
+                    <input class="checkbox" type="checkbox">
+                </div>
+                <div class="title-cell">
+                    <div class="title-line">
+                        <div class="item-title">访谈提纲补录.m4a</div>
+                        <button class="icon-btn">⋯</button>
+                    </div>
+                    <div class="item-meta">昨天 14:20 · 标准录音 · 9.1 MB</div>
+                </div>
+                <div class="meta-cell">
+                    <div class="item-title">05:41</div>
+                    <div class="meta-muted">标准录音</div>
+                </div>
+                <div class="status-cell">
+                    <div class="status-pill pending"><span class="status-dot pending"></span>待分析</div>
+                </div>
+            </div>
+
+            <div class="record-row">
+                <div class="checkbox-cell">
+                    <input class="checkbox" type="checkbox">
+                </div>
+                <div class="title-cell">
+                    <div class="title-line">
+                        <div class="item-title">语音备忘_0620.m4a</div>
+                        <button class="icon-btn">⋯</button>
+                    </div>
+                    <div class="item-meta">06-20 09:12 · 标准录音 · 4.7 MB</div>
+                </div>
+                <div class="meta-cell">
+                    <div class="item-title">03:08</div>
+                    <div class="meta-muted">标准录音</div>
+                </div>
+                <div class="status-cell">
+                    <div class="status-pill none"><span class="status-dot none"></span>未配置</div>
+                </div>
+            </div>
+
+            <div class="footer">
+                <span>共 148 条录音</span>
+                <span>建议交互：选中后在上方动作条执行，行内仅保留极轻的更多入口</span>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

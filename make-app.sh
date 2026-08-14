@@ -21,30 +21,29 @@ mkdir -p "$RESOURCES"
 echo "📁 复制 Web 文件..."
 mkdir -p "$RESOURCES/web"
 rsync -av --exclude='vendor' \
+          --exclude='.user.ini' \
+          --exclude='DEBUG.md' \
+          --exclude='QUICK_TEST.md' \
+          --exclude='logs.html' \
+          --exclude='api.php' \
+          --exclude='start.sh' \
+          --exclude='update_api.php' \
+          --exclude='admin' \
+          --exclude='admin/**' \
+          --exclude='bin' \
+          --exclude='bin/**' \
+          --exclude='models' \
+          --exclude='models/**' \
+          --exclude='models.json' \
+          --exclude='uploads' \
           --exclude='uploads/*' \
+          --exclude='output' \
           --exclude='output/*' \
+          --exclude='logs' \
           --exclude='logs/*' \
-          --exclude='admin/updates/*' \
-          --exclude='admin/*.json' \
           --exclude='.DS_Store' \
           --exclude='*.log' \
           "$WEB_DIR/" "$RESOURCES/web/"
-
-# 复制命令脚本
-cp ./aagents-tool.sh "$RESOURCES/"
-cp ./m4b-tool.sh "$RESOURCES/"
-chmod +x "$RESOURCES/aagents-tool.sh"
-chmod +x "$RESOURCES/m4b-tool.sh"
-
-# 复制 AI 组件
-mkdir -p "$RESOURCES/web/bin"
-mkdir -p "$RESOURCES/web/models"
-cp web/bin/ffmpeg "$RESOURCES/web/bin/" 2>/dev/null || echo "Warning: ffmpeg not found in web/bin"
-cp web/bin/whisper-cli "$RESOURCES/web/bin/" 2>/dev/null || echo "Warning: whisper-cli not found in web/bin"
-cp web/models.json "$RESOURCES/web/"
-if [ -f "web/models/ggml-base.bin" ]; then
-    cp web/models/ggml-base.bin "$RESOURCES/web/models/"
-fi
 
 # 复制图标文件
 if [ -f "./build/AppIcon.icns" ]; then
@@ -90,8 +89,6 @@ cat > "$CONTENTS/Info.plist" << 'PLIST'
     <string>AudioAgent needs access to the microphone for recording audio.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>AudioAgent needs screen/audio capture permission to record system sound alongside your microphone.</string>
-    <key>NSCalendarsUsageDescription</key>
-    <string>AudioAgent needs calendar access to schedule meeting events.</string>
     <key>CFBundleShortVersionString</key>
     <string>2.2.0</string>
     <key>CFBundleIconFile</key>
@@ -120,9 +117,8 @@ echo "1. 双击 ./build/$APP_NAME.app 启动应用"
 echo "2. 或将 $APP_NAME.app 拖到 /Applications 目录"
 echo ""
 echo "注意事项："
-echo "- 需要安装 PHP 8.2+: brew install php@8.2"
-echo "- Web 界面直接在应用中打开，无需浏览器"
-echo "- 关闭窗口会自动停止服务器"
+echo "- Web 资源作为本地界面打包，无需浏览器或 PHP server"
+echo "- 录音文件默认保存在 Documents/recordfile"
 
 # 打开构建目录
 open "./build"

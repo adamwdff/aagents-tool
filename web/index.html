@@ -1,75 +1,438 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AudioAgent - Recordings</title>
-    <link rel="stylesheet" href="assets/css/style.css?v=2.0.1">
+    <title>AudioAgent - 录音</title>
+    <link rel="stylesheet" href="assets/css/style.css?v=2.8.0">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
 </head>
-
 <body>
-    <header class="app-header">
-        <div class="header-container">
+    <main class="app-shell">
+        <header class="topbar">
             <div class="brand">
-                <div class="brand-icon">🎧</div>
-                <div class="brand-text">
-                    <h1>AudioAgent</h1>
-                    <p>Native recordings list</p>
+                <div class="brand-eyebrow">AudioAgent</div>
+                <div class="brand-title">录音</div>
+                <div class="brand-note">录音、试听与分析</div>
+            </div>
+            <div class="toolbar">
+                <div class="segmented" role="tablist" aria-label="视图切换">
+                    <button class="segment active" data-target="workspace" onclick="window.switchPage('workspace')">录音</button>
+                    <button class="segment" data-target="settings" onclick="window.switchPage('settings')">设置</button>
                 </div>
             </div>
-        </div>
-    </header>
+        </header>
 
-    <main class="main-container">
-        <div class="search-section">
-            <div class="search-container">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="global-search" placeholder="Search recordings...">
-                <button id="search-clear" class="search-clear hidden" onclick="window.closeSearch()">✕</button>
-            </div>
-        </div>
-
-        <section class="content-card">
-            <div class="header-with-action">
-                <div>
-                    <h2>🎙️ All Recordings <span class="live-indicator hidden" id="recordings-live">LIVE</span></h2>
-                    <p class="subtitle">Manage your recordings from local folders</p>
+        <section id="page-workspace" class="page active">
+            <section class="hero">
+                <div class="hero-copy">
+                    <h1 class="hero-title">随时开始录音。</h1>
+                    <p class="hero-note">录音完成后可在同一条记录上继续试听或发起分析。</p>
+                    <div class="context-row">
+                        <div class="context-chip" id="default-folder-chip">保存位置: -</div>
+                        <div class="context-chip" id="auto-analysis-chip">自动分析: 已关闭</div>
+                    </div>
                 </div>
-                <div style="display:flex; gap:12px; flex-wrap:wrap;">
-                    <button class="btn btn-secondary" onclick="triggerAddDirectory()">📁 Add Folder</button>
-                    <button class="btn btn-import" onclick="triggerImport()" title="Import local files">
-                        <span>📥</span> Import
-                    </button>
-                    <button class="btn btn-record-main" id="btn-record-now" onclick="triggerRecordNow()" title="Start Recording (^R)">
-                        <span class="record-dot"></span> Record Now
-                    </button>
+                <div class="focus-card">
+                    <div>
+                        <div class="focus-title">录音中</div>
+                        <div class="live-pill hidden" id="recording-live-pill"><span class="live-dot"></span> 正在录音</div>
+                        <div class="record-clock" id="recording-clock">准备就绪</div>
+                        <div class="record-meta" id="recording-meta">系统音频采集中<br>将保存到默认文件夹</div>
+                    </div>
+                    <div class="focus-actions">
+                        <button class="primary-btn" id="btn-record-now" onclick="triggerRecordNow()" title="开始录音 (^R)">开始录音</button>
+                        <button class="ghost-btn" onclick="triggerImport()">导入音频</button>
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            <div id="status-banner" class="hidden" style="margin-top:16px; padding:12px 16px; border-radius:12px; font-weight:500;"></div>
-
-            <div id="recording-directories" class="directory-list"></div>
-
-            <div id="recordings-file-list" class="file-browser"></div>
-
-            <div id="recordings-pagination" class="pagination-container hidden">
-                <button class="btn btn-secondary" onclick="changePage(-1)">← Newer</button>
-                <span id="recordings-page-info">Page 1</span>
-                <button class="btn btn-secondary" onclick="changePage(1)">Older →</button>
-            </div>
-
-            <div class="actions-bar" style="margin-top:24px; gap:12px;">
-                <div class="actions-left">
-                    <span class="file-count" id="recordings-count">0 recordings</span>
+            <section class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2 class="section-title">录音列表</h2>
+                    </div>
+                    <div class="panel-tools">
+                        <div class="search">
+                            <input type="text" id="global-search" placeholder="搜索录音">
+                            <button id="search-clear" class="search-clear hidden" onclick="window.closeSearch()" aria-label="清空搜索">✕</button>
+                        </div>
+                    </div>
                 </div>
-                <button id="btn-delete-recordings" class="btn btn-danger" disabled onclick="deleteSelectedRecordings()">🗑️ Delete</button>
+
+                <div id="status-banner" class="status-banner hidden"></div>
+
+                <div id="selection-bar" class="selection-bar">
+                    <div class="selection-meta">
+                        <div class="selection-label" id="selection-label">已选 0 项</div>
+                        <div class="selection-title" id="selection-title">请选择录音</div>
+                    </div>
+                    <div class="selection-actions">
+                        <button id="selection-preview-btn" class="mini-btn" onclick="window.previewSelectedRecordings()">试听</button>
+                        <button id="selection-analysis-btn" class="mini-btn" onclick="window.runDefaultAnalysisForSelection()">分析</button>
+                        <div class="selection-more-wrap">
+                            <button id="selection-more-btn" class="mini-btn" onclick="window.toggleSelectionMoreMenu(event)">更多 ▾</button>
+                            <div id="selection-more-menu" class="floating-menu hidden"></div>
+                        </div>
+                        <button id="selection-delete-btn" class="mini-btn danger-btn" onclick="window.deleteSelectedRecordings()">删除</button>
+                    </div>
+                </div>
+
+                <div class="list-head">
+                    <div></div>
+                    <div>录音</div>
+                    <div>时长</div>
+                    <div>分析状态</div>
+                </div>
+
+                <div id="recordings-file-list" class="record-list"></div>
+
+                <div class="panel-footer">
+                    <span class="file-count" id="recordings-count">共 0 条录音</span>
+                    <div id="recordings-pagination" class="pagination-container hidden">
+                        <button class="ghost-btn small" onclick="changePage(-1)">较新</button>
+                        <span id="recordings-page-info">第 1 页</span>
+                        <button class="ghost-btn small" onclick="changePage(1)">较早</button>
+                    </div>
+                </div>
+            </section>
+        </section>
+
+        <section id="page-settings" class="page">
+            <div class="settings-grid">
+                <section class="settings-card">
+                    <h2 class="setting-title">存储</h2>
+                    <p class="setting-note">设置新录音的保存位置。</p>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">默认录音文件夹</div>
+                            <div class="setting-desc" id="default-recording-folder">-</div>
+                        </div>
+                        <div class="row-actions">
+                            <button class="mini-btn" onclick="window.openDefaultFolder()">打开</button>
+                            <button class="mini-btn" onclick="window.changeDefaultFolder()">更改</button>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">附加音频来源</div>
+                            <div class="setting-desc">可添加其他本地文件夹中的录音</div>
+                        </div>
+                        <button class="mini-btn" onclick="triggerAddDirectory()">添加文件夹</button>
+                    </div>
+                    <div id="recording-directories" class="directory-list"></div>
+                </section>
+
+                <section class="settings-card">
+                    <h2 class="setting-title">显示</h2>
+                    <p class="setting-note">控制界面的浅色、深色和跟随系统策略，选择后自动保存。</p>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">外观模式</div>
+                            <div class="setting-desc">浅色与深色会立即生效，跟随系统会自动响应 macOS 外观切换。</div>
+                        </div>
+                        <select id="display-appearance-mode" class="setting-select">
+                            <option value="system">跟随系统</option>
+                            <option value="light">浅色</option>
+                            <option value="dark">深色</option>
+                        </select>
+                    </div>
+                </section>
+
+                <section class="settings-card">
+                    <h2 class="setting-title">桌面执行器</h2>
+                    <p class="setting-note">用于连接本机的 `macos-mcp`。AudioAgent 会自行拉起一个新的 MCP 子进程，命令行里手动开的 stdio 进程不会被多个客户端复用。若安装目录是 `~/macmcp`，这里要填的是其中真正的可执行文件路径，而不是目录本身；首次使用还需要在系统里给 `AudioAgent` / `python3.11` / `macos-mcp` 相关进程开启“辅助功能”权限。</p>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">命令路径</div>
+                            <div class="setting-desc">建议填写 `macos-mcp` 的绝对路径，避免 Finder 启动时 PATH 不完整。</div>
+                        </div>
+                        <input id="desktop-executor-command-path" class="setting-input" type="text" placeholder="/opt/homebrew/bin/macos-mcp">
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">启动参数</div>
+                            <div class="setting-desc">第一版默认使用 `serve` 并走 stdio 传输，不额外占端口。</div>
+                        </div>
+                        <input id="desktop-executor-command-args" class="setting-input" type="text" placeholder="serve">
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">连接状态</div>
+                            <div class="setting-desc" id="desktop-executor-status-text">尚未检测</div>
+                        </div>
+                        <button class="ghost-btn small" onclick="window.testDesktopExecutorConnection()">测试连接</button>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">服务信息</div>
+                            <div class="setting-desc">最近一次握手返回的 server name / version</div>
+                        </div>
+                        <div class="setting-value" id="desktop-executor-server-info">未连接</div>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">工具概览</div>
+                            <div class="setting-desc">最近一次 `tools/list` 返回的工具数量和前几个工具名</div>
+                        </div>
+                        <div class="setting-value" id="desktop-executor-tools-info">尚未读取</div>
+                    </div>
+                </section>
+
+                <section class="settings-card">
+                    <h2 class="setting-title">分析</h2>
+                    <p class="setting-note">管理默认分析模式、自动分析和对应的接入配置，修改后自动保存。</p>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">默认分析模式</div>
+                            <div class="setting-desc">分析按钮默认执行的模式</div>
+                        </div>
+                        <select id="analysis-default-target" class="setting-select">
+                            <option value="ima">IMA 分析</option>
+                            <option value="api">API 分析</option>
+                            <option value="model">模型分析</option>
+                            <option value="claw">Claw 分析</option>
+                        </select>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name">录音后自动分析</div>
+                            <div class="setting-desc">录音结束后自动按默认目标发起分析</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="analysis-auto-run">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                    <div id="analysis-ima-settings" class="analysis-mode-section">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">IMA 地址 / Deep Link（可选）</div>
+                                <div class="setting-desc">优先直接拉起本地腾讯 ima，只有兜底时才使用这里的地址</div>
+                            </div>
+                            <input id="analysis-ima-url" class="setting-input" type="text" placeholder="例如 ima://analyze?file={file_path}">
+                        </div>
+                    </div>
+                    <div id="analysis-api-settings" class="analysis-mode-section hidden">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">API 类型</div>
+                                <div class="setting-desc" id="analysis-api-provider-desc">用于任务式语音识别接口，例如火山引擎文件识别</div>
+                            </div>
+                            <select id="analysis-api-provider" class="setting-select">
+                                <option value="volcengine-openspeech">Volcengine OpenSpeech</option>
+                                <option value="volcengine-ark">Volcengine Ark</option>
+                                <option value="custom">Custom</option>
+                            </select>
+                        </div>
+                        <div class="setting-row" id="analysis-api-app-key-row">
+                            <div>
+                                <div class="setting-name" id="analysis-api-app-key-label">App Key / App ID</div>
+                                <div class="setting-desc" id="analysis-api-app-key-desc">火山大模型录音文件识别需要的应用标识</div>
+                            </div>
+                            <input id="analysis-api-app-key" class="setting-input" type="text" placeholder="请输入 App Key 或 App ID">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name" id="analysis-api-base-url-label">Base URL</div>
+                                <div class="setting-desc" id="analysis-api-base-url-desc">API 模式的服务地址</div>
+                            </div>
+                            <input id="analysis-api-base-url" class="setting-input" type="text" placeholder="https://openspeech.bytedance.com">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name" id="analysis-api-key-label">Access Key / API Key</div>
+                                <div class="setting-desc" id="analysis-api-key-desc">用于访问火山识别接口的访问凭证</div>
+                            </div>
+                            <input id="analysis-api-key" class="setting-input" type="password" placeholder="请输入 API Key">
+                        </div>
+                        <div class="setting-row" id="analysis-api-resource-id-row">
+                            <div>
+                                <div class="setting-name" id="analysis-api-resource-id-label">资源 ID</div>
+                                <div class="setting-desc" id="analysis-api-resource-id-desc">例如 volc.seedasr.auc</div>
+                            </div>
+                            <input id="analysis-api-resource-id" class="setting-input" type="text" placeholder="请输入资源 ID">
+                        </div>
+                        <div class="setting-row" id="analysis-api-language-row">
+                            <div>
+                                <div class="setting-name">语言</div>
+                                <div class="setting-desc">留空时走服务默认识别策略</div>
+                            </div>
+                            <input id="analysis-api-language" class="setting-input" type="text" placeholder="例如 zh-CN / en-US">
+                        </div>
+                        <div class="setting-row" id="analysis-api-enable-punctuation-row">
+                            <div>
+                                <div class="setting-name">自动标点</div>
+                                <div class="setting-desc">识别结果自动补齐标点</div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="analysis-api-enable-punctuation">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row" id="analysis-api-enable-itn-row">
+                            <div>
+                                <div class="setting-name">ITN 规范化</div>
+                                <div class="setting-desc">例如将口语数字规范为书面数字</div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="analysis-api-enable-itn">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row" id="analysis-api-enable-speaker-row">
+                            <div>
+                                <div class="setting-name">说话人分离</div>
+                                <div class="setting-desc">适合多人会议录音的区分场景</div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="analysis-api-enable-speaker">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row" id="analysis-api-upload-service-url-row">
+                            <div>
+                                <div class="setting-name">签名服务地址</div>
+                                <div class="setting-desc">返回预签名 PUT URL，用于把音频上传到对象存储</div>
+                            </div>
+                            <input id="analysis-api-upload-service-url" class="setting-input" type="text" placeholder="https://your-service.example.com/api/upload-ticket">
+                        </div>
+                        <div class="setting-row" id="analysis-api-upload-service-token-row">
+                            <div>
+                                <div class="setting-name">签名服务 Token（可选）</div>
+                                <div class="setting-desc">如果你的签名服务需要鉴权，可在这里填写 Bearer Token</div>
+                            </div>
+                            <input id="analysis-api-upload-service-token" class="setting-input" type="password" placeholder="请输入签名服务 Token">
+                        </div>
+                    </div>
+                    <div id="analysis-model-settings" class="analysis-mode-section hidden">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">模型 Provider</div>
+                                <div class="setting-desc">适用于传统 provider + model 的调用方式</div>
+                            </div>
+                            <select id="analysis-model-provider" class="setting-select">
+                                <option value="Hermes">Hermes</option>
+                                <option value="OpenAI">OpenAI</option>
+                                <option value="OpenRouter">OpenRouter</option>
+                                <option value="DashScope">DashScope</option>
+                                <option value="Custom">Custom</option>
+                            </select>
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">Base URL</div>
+                                <div class="setting-desc">用于兼容网关或自定义地址</div>
+                            </div>
+                            <input id="analysis-model-base-url" class="setting-input" type="text" placeholder="https://api.example.com/v1">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">API Key</div>
+                                <div class="setting-desc">模型分析使用的访问凭证</div>
+                            </div>
+                            <input id="analysis-model-api-key" class="setting-input" type="password" placeholder="请输入 API Key">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">模型名</div>
+                                <div class="setting-desc">例如 omni / audio / speech 类模型</div>
+                            </div>
+                            <input id="analysis-model-name" class="setting-input" type="text" placeholder="请输入模型名">
+                        </div>
+                    </div>
+                    <div id="analysis-claw-settings" class="analysis-mode-section hidden">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">Claw Provider</div>
+                                <div class="setting-desc">用于对接 Hermes、OpenClaw 或自定义智能体网关</div>
+                            </div>
+                            <select id="analysis-claw-provider" class="setting-select">
+                                <option value="hermes">Hermes</option>
+                                <option value="openclaw">OpenClaw</option>
+                                <option value="custom">Custom</option>
+                            </select>
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">WebSocket 地址</div>
+                                <div class="setting-desc">Claw 长连接入口，需使用 ws:// 或 wss://</div>
+                            </div>
+                            <input id="analysis-claw-websocket-url" class="setting-input" type="text" placeholder="ws://127.0.0.1:8642/api/ws">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">协议类型</div>
+                                <div class="setting-desc">首版默认按 Hermes JSON-RPC 形态预留，可后续扩展 OpenClaw / Custom 协议</div>
+                            </div>
+                            <input id="analysis-claw-protocol" class="setting-input" type="text" placeholder="hermes-jsonrpc">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">认证方式</div>
+                                <div class="setting-desc">支持免认证、配对码以及 App ID / Secret 三种接入形态</div>
+                            </div>
+                            <select id="analysis-claw-auth-mode" class="setting-select">
+                                <option value="none">免认证</option>
+                                <option value="pair_code">配对码</option>
+                                <option value="app_id_secret">App ID / Secret</option>
+                            </select>
+                        </div>
+                        <div class="setting-row hidden" id="analysis-claw-pair-code-row">
+                            <div>
+                                <div class="setting-name">配对码</div>
+                                <div class="setting-desc">适合本地或一次性绑定场景，类似扫码或临时授权码</div>
+                            </div>
+                            <input id="analysis-claw-pair-code" class="setting-input" type="password" placeholder="请输入配对码">
+                        </div>
+                        <div class="setting-row hidden" id="analysis-claw-app-id-row">
+                            <div>
+                                <div class="setting-name">App ID</div>
+                                <div class="setting-desc">用于标识当前 AudioAgent 客户端身份</div>
+                            </div>
+                            <input id="analysis-claw-app-id" class="setting-input" type="text" placeholder="请输入 App ID">
+                        </div>
+                        <div class="setting-row hidden" id="analysis-claw-app-secret-row">
+                            <div>
+                                <div class="setting-name">App Secret</div>
+                                <div class="setting-desc">用于向智能体网关换取访问票据，不建议在日志中明文暴露</div>
+                            </div>
+                            <input id="analysis-claw-app-secret" class="setting-input" type="password" placeholder="请输入 App Secret">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">访问票据 / Token（可选）</div>
+                                <div class="setting-desc">调试时可直接填写，正式接入时通常由配对码或 App Secret 换取</div>
+                            </div>
+                            <input id="analysis-claw-access-token" class="setting-input" type="password" placeholder="可选">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">分析提示词</div>
+                                <div class="setting-desc">用于控制智能体收到音频后要输出转写、摘要或待办等结果</div>
+                            </div>
+                            <input id="analysis-claw-prompt-template" class="setting-input" type="text" placeholder="请转写这段音频，并输出摘要、关键结论和待办事项。">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">连接超时（秒）</div>
+                                <div class="setting-desc">建立 WebSocket 时等待网关就绪的时间</div>
+                            </div>
+                            <input id="analysis-claw-connect-timeout-seconds" class="setting-input" type="number" min="1" step="1" placeholder="8">
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-name">任务超时（秒）</div>
+                                <div class="setting-desc">等待智能体完成转写和分析的最长时间</div>
+                            </div>
+                            <input id="analysis-claw-task-timeout-seconds" class="setting-input" type="number" min="1" step="1" placeholder="600">
+                        </div>
+                    </div>
+                </section>
             </div>
         </section>
     </main>
 
-    <script src="assets/js/app.js?v=2.0.1"></script>
+    <script src="assets/js/app.js?v=2.8.0"></script>
 </body>
-
 </html>
