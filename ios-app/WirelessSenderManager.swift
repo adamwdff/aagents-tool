@@ -1,7 +1,7 @@
 import Foundation
 import MultipeerConnectivity
 
-class WirelessSenderManager: NSObject, MCSessionDelegate, MCNearbyServiceAdvertiserDelegate {
+class WirelessSenderManager: NSObject, ObservableObject, MCSessionDelegate, MCNearbyServiceAdvertiserDelegate {
     private let serviceType = "audioagent-xfer"
     private let myPeerId = MCPeerID(displayName: UIDevice.current.name)
     private var session: MCSession?

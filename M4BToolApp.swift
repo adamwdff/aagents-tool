@@ -172,10 +172,18 @@ class SimpleAudioRecorder: NSObject, AVAudioRecorderDelegate {
         }
     }
     
+    func pause() {
+        recorder?.pause()
+    }
+
+    func resume() {
+        recorder?.record()
+    }
+
     func stop() {
         recorder?.stop()
     }
-    
+
     func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
         if flag {
             onFinish?(recorder.url.path)
@@ -1399,6 +1407,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
     var statusItem: NSStatusItem!
     var wirelessManager: WirelessTransferManager?
     var isRecording = false
+    var isRecordingPaused = false
     var recordingMode: String? // "standard" or "meeting"
     
     // Recorders
@@ -1510,6 +1519,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         contentController.add(self, name: "previewFile")
         contentController.add(self, name: "startRecording")
         contentController.add(self, name: "stopRecording")
+        contentController.add(self, name: "pauseRecording")
         contentController.add(self, name: "importFiles")
         contentController.add(self, name: "listRecordings")
         contentController.add(self, name: "renameRecording")
@@ -1594,6 +1604,10 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         startMeeting.isEnabled = false
         menu.addItem(startMeeting)
         
+        let pauseItem = NSMenuItem(title: "Pause / Resume Recording (^P)", action: #selector(togglePauseRecordingAction), keyEquivalent: "p")
+        pauseItem.keyEquivalentModifierMask = .control
+        menu.addItem(pauseItem)
+
         let stopItem = NSMenuItem(title: "Stop Recording (^S)", action: #selector(stopRecordingAction), keyEquivalent: "s")
         stopItem.keyEquivalentModifierMask = .control
         menu.addItem(stopItem)
@@ -1614,6 +1628,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         let filename = "Simple_Record_\(Int(Date().timeIntervalSince1970)).m4a"
         let path = URL(fileURLWithPath: recordDir).appendingPathComponent(filename).path
         isRecording = true
+        isRecordingPaused = false
         recordingMode = "standard"
         startBlinking()
         standardRecorder.start(outputPath: path)
@@ -1637,13 +1652,27 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         }
     }
 
+    @objc func togglePauseRecordingAction() {
+        guard isRecording, recordingMode == "standard" else { return }
+        isRecordingPaused.toggle()
+        if isRecordingPaused {
+            standardRecorder.pause()
+            pauseBlinking()
+        } else {
+            standardRecorder.resume()
+            startBlinking()
+        }
+        webView.evaluateJavaScript("if(window.onRecordingPause) window.onRecordingPause(\(isRecordingPaused));", completionHandler: nil)
+    }
+
     @objc func stopRecordingAction() {
         if !isRecording { return }
         let mode = recordingMode
         isRecording = false
+        isRecordingPaused = false
         recordingMode = nil
         stopBlinking()
-        
+
         if mode == "standard" {
             standardRecorder.stop()
         } else if mode == "meeting" {
@@ -1665,20 +1694,29 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         statusItem.button?.title = "🎙️"
     }
 
+    func pauseBlinking() {
+        blinkTimer?.invalidate(); blinkTimer = nil
+        statusItem.button?.title = "⏸️"
+    }
+
     func setupGlobalHotkeys() {
         var startHotKeyRef: EventHotKeyRef?
         var stopHotKeyRef: EventHotKeyRef?
+        var pauseHotKeyRef: EventHotKeyRef?
         let gStart = EventHotKeyID(signature: OSType(0x52454353), id: 1)
         let gStop = EventHotKeyID(signature: OSType(0x52454354), id: 2)
+        let gPause = EventHotKeyID(signature: OSType(0x52454350), id: 3)
         RegisterEventHotKey(UInt32(kVK_ANSI_R), UInt32(controlKey), gStart, GetApplicationEventTarget(), 0, &startHotKeyRef)
         RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(controlKey), gStop, GetApplicationEventTarget(), 0, &stopHotKeyRef)
-        
+        RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey), gPause, GetApplicationEventTarget(), 0, &pauseHotKeyRef)
+
         let handler: EventHandlerUPP = { (_, event, nil) -> OSStatus in
             var hk = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
             let d = NSApp.delegate as? AppDelegate
             if hk.id == 1 { d?.startStandardRecording() }
             else if hk.id == 2 { d?.stopRecordingAction() }
+            else if hk.id == 3 { d?.togglePauseRecordingAction() }
             return noErr
         }
         InstallEventHandler(GetApplicationEventTarget(), handler, 1, [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))], nil, nil)
@@ -1725,6 +1763,7 @@ extension AppDelegate: WKScriptMessageHandler {
         else if m.name == "previewFile", let b = m.body as? [String: Any], let p = b["path"] as? String { previewFile(path: p) }
         else if m.name == "startRecording" { startStandardRecording() }
         else if m.name == "stopRecording" { stopRecordingAction() }
+        else if m.name == "pauseRecording" { togglePauseRecordingAction() }
         else if m.name == "importFiles", let b = m.body as? [String: Any], let dirs = b["directories"] as? [String] { importFiles(knownDirs: dirs) }
         else if m.name == "listRecordings", let b = m.body as? [String: Any], let p = b["path"] as? String, let requestId = b["requestId"] as? String { listRecordings(in: p, requestId: requestId) }
         else if m.name == "renameRecording", let b = m.body as? [String: Any], let oldPath = b["oldPath"] as? String, let newName = b["newName"] as? String, let requestId = b["requestId"] as? String { renameRecording(oldPath: oldPath, newName: newName, requestId: requestId) }

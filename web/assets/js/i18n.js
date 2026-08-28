@@ -23,11 +23,16 @@ const I18N_MESSAGES = {
         'focus.live': ' Recording',
         'focus.clock.ready': 'Ready',
         'focus.meta.recording': 'Capturing system audio<br>Saved to default folder',
+        'focus.meta.paused': 'Recording paused<br>Press Pause or ^P to resume',
         'focus.meta.idle': 'System audio on standby<br>List refreshes after recording',
         'btn.record': 'Record Now',
         'btn.record.title': 'Record Now (^R)',
         'btn.stop': 'Stop Recording',
         'btn.stop.title': 'Stop Recording (^S)',
+        'btn.pause': 'Pause',
+        'btn.pause.title': 'Pause Recording (^P)',
+        'btn.resume': 'Resume',
+        'btn.resume.title': 'Resume Recording (^P)',
         'btn.import': 'Import Audio',
 
         // ---- recording list ----
@@ -253,6 +258,8 @@ const I18N_MESSAGES = {
         // ---- recording status ----
         'rec.stopping': 'Stopping...',
         'rec.starting': 'Starting...',
+        'rec.pausing': 'Pausing...',
+        'rec.resuming': 'Resuming...',
     },
 
     zh: {
@@ -274,11 +281,16 @@ const I18N_MESSAGES = {
         'focus.live': ' 正在录音',
         'focus.clock.ready': '准备就绪',
         'focus.meta.recording': '系统音频采集中<br>将保存到默认文件夹',
+        'focus.meta.paused': '录音已暂停<br>点击“继续”或按 ^P 恢复录音',
         'focus.meta.idle': '系统音频待命中<br>录音完成后会自动刷新列表',
         'btn.record': '开始录音',
         'btn.record.title': '开始录音 (^R)',
         'btn.stop': '停止录音',
         'btn.stop.title': '停止录音 (^S)',
+        'btn.pause': '暂停',
+        'btn.pause.title': '暂停录音 (^P)',
+        'btn.resume': '继续',
+        'btn.resume.title': '继续录音 (^P)',
         'btn.import': '导入音频',
 
         // ---- recording list ----
@@ -504,6 +516,8 @@ const I18N_MESSAGES = {
         // ---- recording status ----
         'rec.stopping': '停止中...',
         'rec.starting': '启动中...',
+        'rec.pausing': '暂停中...',
+        'rec.resuming': '继续中...',
     }
 };
 

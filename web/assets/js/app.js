@@ -150,8 +150,10 @@ const state = {
         status: createDefaultDesktopExecutorStatus()
     },
     isRecording: false,
+    isRecordingPaused: false,
     recordingStartedAt: null,
     recordingTimerId: null,
+    pausedAt: null,
     activePage: 'workspace',
     currentQuery: '',
     nextRequestId: 0,
@@ -1183,6 +1185,7 @@ function renderRecordings() {
 function updateRecordingUI() {
     const livePill = document.getElementById('recording-live-pill');
     const recordButton = document.getElementById('btn-record-now');
+    const pauseButton = document.getElementById('btn-pause-record');
     const recordClock = document.getElementById('recording-clock');
     const recordMeta = document.getElementById('recording-meta');
 
@@ -1195,9 +1198,15 @@ function updateRecordingUI() {
         recordButton.title = state.isRecording ? i18n.t('btn.stop.title') : i18n.t('btn.record.title');
     }
 
+    if (pauseButton) {
+        pauseButton.classList.toggle('hidden', !state.isRecording);
+        pauseButton.textContent = state.isRecordingPaused ? i18n.t('btn.resume') : i18n.t('btn.pause');
+        pauseButton.title = state.isRecordingPaused ? i18n.t('btn.resume.title') : i18n.t('btn.pause.title');
+    }
+
     if (recordMeta) {
         recordMeta.innerHTML = state.isRecording
-            ? i18n.t('focus.meta.recording')
+            ? (state.isRecordingPaused ? i18n.t('focus.meta.paused') : i18n.t('focus.meta.recording'))
             : i18n.t('focus.meta.idle');
     }
 
@@ -1207,7 +1216,11 @@ function updateRecordingUI() {
 }
 
 function startRecordingTimer() {
-    stopRecordingTimer();
+    // 仅清理定时器，保留 recordingStartedAt，暂停恢复后才能接着计时
+    if (state.recordingTimerId) {
+        window.clearInterval(state.recordingTimerId);
+        state.recordingTimerId = null;
+    }
     if (!state.recordingStartedAt) {
         state.recordingStartedAt = Date.now();
     }
@@ -1221,12 +1234,30 @@ function startRecordingTimer() {
     state.recordingTimerId = window.setInterval(tick, 1000);
 }
 
+function pauseRecordingTimer() {
+    if (state.recordingTimerId) {
+        window.clearInterval(state.recordingTimerId);
+        state.recordingTimerId = null;
+    }
+    state.pausedAt = Date.now();
+}
+
+function resumeRecordingTimer() {
+    if (state.pausedAt && state.recordingStartedAt) {
+        // 补回暂停耗时，保证计时器展示的是真实录音时长
+        state.recordingStartedAt += Date.now() - state.pausedAt;
+    }
+    state.pausedAt = null;
+    startRecordingTimer();
+}
+
 function stopRecordingTimer() {
     if (state.recordingTimerId) {
         window.clearInterval(state.recordingTimerId);
         state.recordingTimerId = null;
     }
     state.recordingStartedAt = null;
+    state.pausedAt = null;
 }
 
 window.switchPage = function (page) {
@@ -1750,8 +1781,30 @@ window.triggerRecordNow = function () {
     }
 };
 
+window.triggerPauseRecording = function () {
+    const button = document.getElementById('btn-pause-record');
+    if (!window.webkit?.messageHandlers) {
+        showAlert(i18n.t('alert.record_mac_only'), 'info');
+        return;
+    }
+    if (!state.isRecording) { return; }
+    if (button) button.textContent = state.isRecordingPaused ? i18n.t('rec.resuming') : i18n.t('rec.pausing');
+    window.webkit.messageHandlers.pauseRecording.postMessage({});
+};
+
+window.onRecordingPause = function (isPaused) {
+    state.isRecordingPaused = !!isPaused;
+    if (state.isRecordingPaused) {
+        pauseRecordingTimer();
+    } else {
+        resumeRecordingTimer();
+    }
+    updateRecordingUI();
+};
+
 window.onRecordingStatus = function (isRecording, finalPath) {
     state.isRecording = isRecording;
+    state.isRecordingPaused = false;
 
     if (isRecording) {
         state.recordingStartedAt = Date.now();
