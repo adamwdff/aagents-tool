@@ -4,71 +4,105 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AudioAgent - Recordings</title>
-    <link rel="stylesheet" href="assets/css/style.css?v=2.9.0">
+    <link rel="stylesheet" href="assets/css/style.css?v=2.9.6">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
 </head>
 <body>
     <main class="app-shell">
         <header class="topbar">
             <div class="brand">
-                <div class="brand-eyebrow" data-i18n="app.title">AudioAgent</div>
-                <div class="brand-title" data-i18n="nav.recordings">Recordings</div>
-                <div class="brand-note" data-i18n="app.brand.note">Record, preview & analyze</div>
+                <div class="brand-logo">A</div>
+                <div class="brand-name">AudioAgent</div>
             </div>
-            <div class="toolbar">
-                <div class="segmented" role="tablist" aria-label="View switcher">
-                    <button class="segment active" data-target="workspace" onclick="window.switchPage('workspace')" data-i18n="nav.recordings">Recordings</button>
-                    <button class="segment" data-target="settings" onclick="window.switchPage('settings')" data-i18n="nav.settings">Settings</button>
+            <div class="topbar-actions" id="topbar-workspace-actions">
+                <div class="search">
+                    <input type="text" id="global-search" data-i18n-placeholder="list.search_placeholder" placeholder="Search recordings">
+                    <button id="search-clear" class="search-clear hidden" onclick="window.closeSearch()" data-i18n-aria-label="list.search.clear" aria-label="Clear search">✕</button>
                 </div>
+                <button class="icon-btn" id="btn-settings" onclick="window.switchPage('settings')" data-i18n-title="btn.settings" title="Settings">⚙</button>
+            </div>
+            <div class="topbar-actions hidden" id="topbar-settings-actions">
+                <button class="btn btn-ghost small" onclick="window.switchPage('workspace')" data-i18n="btn.back">← Back</button>
             </div>
         </header>
 
         <section id="page-workspace" class="page active">
-            <section class="hero">
-                <div class="hero-copy">
-                    <h1 class="hero-title" data-i18n="hero.title">Start recording anytime.</h1>
-                    <p class="hero-note" data-i18n="hero.note">After recording, you can preview or analyze the same track.</p>
-                    <div class="context-row">
-                        <div class="context-chip" id="default-folder-chip" data-i18n="chip.save_location.empty">Save to: -</div>
-                        <div class="context-chip" id="auto-analysis-chip" data-i18n="chip.auto_analysis.off">Auto analysis: Off</div>
-                    </div>
+            <div class="flowbar">
+                <span class="flow-label" data-i18n="flow.label">MAIN FLOW</span>
+                <div class="steps">
+                    <div class="step" id="flow-step-1"><span class="n">1</span><span data-i18n="flow.step.record">录制</span></div>
+                    <span class="flow-arrow">›</span>
+                    <div class="step" id="flow-step-2"><span class="n">2</span><span data-i18n="flow.step.review">查看</span></div>
+                    <span class="flow-arrow">›</span>
+                    <div class="step" id="flow-step-3"><span class="n">3</span><span data-i18n="flow.step.analyze">分析</span></div>
                 </div>
-                <div class="focus-card">
-                    <div>
-                        <div class="focus-title" data-i18n="focus.title">Recording</div>
-                        <div class="live-pill hidden" id="recording-live-pill"><span class="live-dot"></span><span data-i18n="focus.live"> Recording</span></div>
-                        <div class="record-clock" id="recording-clock" data-i18n="focus.clock.ready">Ready</div>
-                        <div class="record-meta" id="recording-meta" data-i18n-html="focus.meta.recording">Capturing system audio<br>Saved to default folder</div>
+                <div class="spacer"></div>
+                <div id="flow-hint" class="flow-hint hidden"></div>
+                <button class="flow-close" id="flow-close" onclick="window.dismissFlowGuide()" data-i18n-title="flow.close" data-i18n-aria-label="flow.close" title="关闭指引" aria-label="关闭指引">✕</button>
+            </div>
+
+            <section class="console">
+                <div class="console-main">
+                    <div class="console-title" data-i18n="console.title">录音控制台</div>
+                    <div class="console-status-row">
+                        <div class="mode-switch" id="record-mode-switch">
+                            <button class="mode active" id="mode-mic" onclick="window.setRecordMode('mic')" data-i18n="console.mode.mic">麦克风</button>
+                            <button class="mode hidden" id="mode-meeting" onclick="window.setRecordMode('meeting')" data-i18n="console.mode.meeting">会议（系统 + 麦克风）</button>
+                            <button class="mode hidden" id="mode-system" onclick="window.setRecordMode('system')" data-i18n="console.mode.system">仅系统声音</button>
+                        </div>
+                        <div class="live-pill hidden" id="recording-live-pill"><span class="live-dot"></span><span id="recording-live-label"></span></div>
                     </div>
-                    <div class="focus-actions">
-                        <button class="primary-btn" id="btn-record-now" onclick="triggerRecordNow()" data-i18n="btn.record" data-i18n-title="btn.record.title">Record Now</button>
-                        <button class="ghost-btn hidden" id="btn-pause-record" onclick="triggerPauseRecording()" data-i18n="btn.pause" data-i18n-title="btn.pause.title">Pause</button>
-                        <button class="ghost-btn" onclick="triggerImport()" data-i18n="btn.import">Import Audio</button>
-                    </div>
+                    <div class="record-clock" id="recording-clock" data-i18n="focus.clock.ready">Ready</div>
+                    <div class="record-meta" id="recording-meta"></div>
+                    <div class="console-hint" id="console-hint"></div>
+                    <div id="config-notice" class="flow-hint hidden" style="margin-top:6px"></div>
+                </div>
+                <div class="console-actions">
+                    <button class="btn btn-record" id="btn-record-now" onclick="triggerRecordNow()" data-i18n-title="btn.record.title">
+                        <span class="dot" id="record-button-dot"></span>
+                        <span class="record-wave hidden" id="record-wave" aria-hidden="true"><span class="wave-bars" id="record-wave-bars"></span></span>
+                        <span class="record-button-label" id="record-button-label">Record Now</span>
+                    </button>
+                    <!-- 暂停与导入互斥占同一个位置：录音中是暂停，空闲时是导入，控制台高度恒定 -->
+                    <button class="btn btn-ghost hidden" id="btn-pause-record" onclick="triggerPauseRecording()" data-i18n="btn.pause" data-i18n-title="btn.pause.title">Pause</button>
+                    <button class="btn btn-ghost" id="btn-import" onclick="triggerImport()" data-i18n="btn.import">Import Audio</button>
                 </div>
             </section>
 
+            <section id="listen-panel" class="listen-panel hidden">
+                <div class="listen-head">
+                    <h2 class="section-title" data-i18n="listen.title">监听来源</h2>
+                    <span class="listen-count hidden" id="listen-count"></span>
+                    <div class="spacer"></div>
+                    <button class="mini-btn danger-btn hidden" id="listen-stop-all" onclick="window.stopAllAppListen()" data-i18n="listen.stop_all">全部停止</button>
+                </div>
+                <div id="listen-empty" class="listen-empty hidden" data-i18n="listen.empty">还没有程序打开播放通道。</div>
+                <div id="listen-list"></div>
+            </section>
+
+            <div id="latest-bar" class="latest hidden">
+                <span class="latest-tag" data-i18n="latest.tag">最新</span>
+                <div class="latest-main">
+                    <div class="latest-name" id="latest-name"></div>
+                    <div class="latest-meta" id="latest-meta"></div>
+                </div>
+                <div class="latest-actions">
+                    <button class="btn btn-ghost small" id="latest-preview-btn" data-i18n="sel.btn.preview">Preview</button>
+                    <button class="btn btn-primary small" id="latest-analyze-btn" data-i18n="btn.analyze_now">立即分析</button>
+                    <button class="latest-close" id="latest-close-btn" onclick="window.dismissLatest()" aria-label="Close">✕</button>
+                </div>
+            </div>
+
             <section class="panel">
                 <div class="panel-head">
-                    <div>
-                        <h2 class="section-title" data-i18n="list.title">Recordings</h2>
+                    <h2 class="section-title" data-i18n="list.title">Recordings</h2>
+                    <div id="selection-meta" class="selection-inline hidden">
+                        <span class="selection-label" id="selection-label">0 selected</span>
+                        <span class="selection-name" id="selection-title"></span>
                     </div>
-                    <div class="panel-tools">
-                        <div class="search">
-                            <input type="text" id="global-search" data-i18n-placeholder="list.search_placeholder" placeholder="Search recordings">
-                            <button id="search-clear" class="search-clear hidden" onclick="window.closeSearch()" data-i18n-aria-label="list.search.clear" aria-label="Clear search">✕</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="status-banner" class="status-banner hidden"></div>
-
-                <div id="selection-bar" class="selection-bar">
-                    <div class="selection-meta">
-                        <div class="selection-label" id="selection-label">0 selected</div>
-                        <div class="selection-title" id="selection-title" data-i18n="sel.title.empty">Select a recording</div>
-                    </div>
-                    <div class="selection-actions">
+                    <div class="spacer"></div>
+                    <span class="file-count" id="recordings-count">0 recording(s)</span>
+                    <div id="selection-actions" class="selection-actions hidden">
                         <button id="selection-preview-btn" class="mini-btn" onclick="window.previewSelectedRecordings()" data-i18n="sel.btn.preview">Preview</button>
                         <button id="selection-analysis-btn" class="mini-btn" onclick="window.runDefaultAnalysisForSelection()" data-i18n="sel.btn.analyze">Analyze</button>
                         <div class="selection-more-wrap">
@@ -79,21 +113,23 @@
                     </div>
                 </div>
 
+                <div id="status-banner" class="status-banner hidden"></div>
+
                 <div class="list-head">
                     <div></div>
                     <div data-i18n="list.col.recording">Recording</div>
                     <div data-i18n="list.col.duration">Duration</div>
                     <div data-i18n="list.col.analysis">Analysis Status</div>
+                    <div style="text-align:right" data-i18n="list.col.actions">Actions</div>
                 </div>
 
                 <div id="recordings-file-list" class="record-list"></div>
 
                 <div class="panel-footer">
-                    <span class="file-count" id="recordings-count">0 recording(s)</span>
+                    <span id="recordings-page-info">Page 1</span>
                     <div id="recordings-pagination" class="pagination-container hidden">
-                        <button class="ghost-btn small" onclick="changePage(-1)" data-i18n="list.page.newer">Newer</button>
-                        <span id="recordings-page-info">Page 1</span>
-                        <button class="ghost-btn small" onclick="changePage(1)" data-i18n="list.page.older">Older</button>
+                        <button class="btn btn-ghost small" onclick="changePage(-1)" data-i18n="list.page.newer">Newer</button>
+                        <button class="btn btn-ghost small" onclick="changePage(1)" data-i18n="list.page.older">Older</button>
                     </div>
                 </div>
             </section>
@@ -147,6 +183,16 @@
                             <option value="light" data-i18n="settings.display.appearance.light">Light</option>
                             <option value="dark" data-i18n="settings.display.appearance.dark">Dark</option>
                         </select>
+                    </div>
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-name" data-i18n="settings.display.flow_guide">Main flow guide</div>
+                            <div class="setting-desc" data-i18n="settings.display.flow_guide.desc">Show the Record - Review - Analyze steps on top of the recordings page. Turn it back on here after closing it.</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="display-flow-guide">
+                            <span class="toggle-slider"></span>
+                        </label>
                     </div>
                 </section>
 
@@ -444,7 +490,7 @@
         </section>
     </main>
 
-    <script src="assets/js/i18n.js?v=2.9.0"></script>
-    <script src="assets/js/app.js?v=2.9.0"></script>
+    <script src="assets/js/i18n.js?v=2.9.6"></script>
+    <script src="assets/js/app.js?v=2.9.6"></script>
 </body>
 </html>

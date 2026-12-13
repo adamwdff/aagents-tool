@@ -127,7 +127,18 @@ function getAPIProviderMetaRaw(provider = '') {
     return TABLE[normalized] || TABLE['volcengine-openspeech'];
 }
 
+const FLOW_GUIDE_KEY = 'flow_guide_dismissed';
+
+function readFlowGuideDismissed() {
+    try {
+        return localStorage.getItem(FLOW_GUIDE_KEY) === '1';
+    } catch (error) {
+        return false;
+    }
+}
+
 const state = {
+    flowGuideDismissed: readFlowGuideDismissed(),
     recordings: {
         directories: JSON.parse(localStorage.getItem('recording_directories') || localStorage.getItem('qm_directories') || '[]'),
         files: [],
@@ -151,6 +162,17 @@ const state = {
     },
     isRecording: false,
     isRecordingPaused: false,
+    isRecordingStopping: false, // 采集已停止，正在混流/编码 M4A；禁止重复停止或重新开始
+    recordingMode: null,
+    recordingWaveHistory: [],   // 单条综合波形：麦克风或 max(系统, 麦克风) 的真实峰值
+    recordMode: 'mic',          // 控制台选中的录制模式: mic | meeting | system
+    audioSources: [],
+    audioSourcesReady: false,
+    audioSourceKey: '',
+    audioPeaks: {},
+    watchingAudioSources: false,
+    listenClockId: null,
+    lastFinishedPath: null,     // 最近一次录制完成的文件，驱动「最新」条与主流程进度
     recordingStartedAt: null,
     recordingTimerId: null,
     pausedAt: null,
@@ -454,6 +476,24 @@ function initAnalysisSettingsForm() {
 }
 
 function initDisplaySettings() {
+    const flowGuideInput = document.getElementById('display-flow-guide');
+    if (flowGuideInput) {
+        flowGuideInput.checked = !state.flowGuideDismissed;
+        flowGuideInput.addEventListener('change', () => {
+            state.flowGuideDismissed = !flowGuideInput.checked;
+            try {
+                if (state.flowGuideDismissed) {
+                    localStorage.setItem(FLOW_GUIDE_KEY, '1');
+                } else {
+                    localStorage.removeItem(FLOW_GUIDE_KEY);
+                }
+            } catch (error) {
+                console.error('Failed to persist flow guide state:', error);
+            }
+            updateFlowBar();
+        });
+    }
+
     const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
     bindSettingsAutosave('#page-settings #display-appearance-mode, #page-settings #display-language', {
         immediateTypes: ['select-one'],
@@ -812,6 +852,7 @@ function renderSettingsInfo() {
     const autoAnalysisChip = document.getElementById('auto-analysis-chip');
     const displayAppearanceInput = document.getElementById('display-appearance-mode');
     const displayLanguageInput = document.getElementById('display-language');
+    const flowGuideInput = document.getElementById('display-flow-guide');
     const desktopExecutorCommandPathInput = document.getElementById('desktop-executor-command-path');
     const desktopExecutorCommandArgsInput = document.getElementById('desktop-executor-command-args');
     if (folderChip) {
@@ -827,6 +868,10 @@ function renderSettingsInfo() {
         autoAnalysisChip.textContent = config.autoAnalyzeAfterRecording
             ? i18n.t('chip.auto_analysis', getAnalysisTargetLabel(config.defaultTarget))
             : i18n.t('chip.auto_analysis.off');
+    }
+
+    if (flowGuideInput) {
+        flowGuideInput.checked = !state.flowGuideDismissed;
     }
 
     const defaultTargetInput = document.getElementById('analysis-default-target');
@@ -1044,6 +1089,13 @@ function renderDirectories() {
     }).join('');
 }
 
+// Platforms can narrow the analysis channels exposed in menus via window.nativeAnalysisTargets
+// (the Windows host injects ['ima'] for v1); macOS stays with the full list.
+function supportedAnalysisTargets() {
+    var configured = window.nativeAnalysisTargets;
+    return Array.isArray(configured) && configured.length > 0 ? configured : ['ima', 'api', 'model', 'claw'];
+}
+
 function getAnalysisMenuMarkup(file) {
     const encodedPath = encodeURIComponent(file.path);
     const isOpen = state.analysis.openMenuPath === file.path;
@@ -1052,10 +1104,7 @@ function getAnalysisMenuMarkup(file) {
             <button class="mini-btn analysis-main-btn" onclick="window.runDefaultAnalysis('${encodedPath}')">${i18n.t('sel.btn.analyze')}</button>
             <button class="mini-btn analysis-toggle-btn" onclick="window.toggleAnalysisMenu('${encodedPath}', event)" aria-label="${i18n.t('analysis.ima')}">▾</button>
             <div class="analysis-menu ${isOpen ? 'open' : ''}">
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'ima', event)">${i18n.t('analysis.ima')}</button>
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'api', event)">${i18n.t('analysis.api')}</button>
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'model', event)">${i18n.t('analysis.model')}</button>
-                <button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'claw', event)">${i18n.t('analysis.claw')}</button>
+                ${supportedAnalysisTargets().map((target) => `<button class="analysis-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', '${target}', event)">${i18n.t(`analysis.${target}`)}</button>`).join('')}
             </div>
         </div>
     `;
@@ -1065,10 +1114,7 @@ function buildSelectionMoreMenu(file) {
     if (!file) return '';
     const encodedPath = encodeURIComponent(file.path);
     return `
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'ima', event)">${i18n.t('analysis.ima')}</button>
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'api', event)">${i18n.t('analysis.api')}</button>
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'model', event)">${i18n.t('analysis.model')}</button>
-        <button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', 'claw', event)">${i18n.t('analysis.claw')}</button>
+        ${supportedAnalysisTargets().map((target) => `<button class="floating-menu-item" onclick="window.runAnalysisForRecording('${encodedPath}', '${target}', event)">${i18n.t(`analysis.${target}`)}</button>`).join('')}
         <button class="floating-menu-item" onclick="window.renameRecording('${encodedPath}')">${i18n.t('row.menu.rename')}</button>
         <button class="floating-menu-item" onclick="window.locateRecording('${encodedPath}')">${i18n.t('row.menu.locate')}</button>
     `;
@@ -1081,8 +1127,6 @@ function buildRowMenuMarkup(file) {
         <div class="row-menu-wrap">
             <button class="row-menu-trigger" onclick="window.toggleRowMenu('${encodedPath}', event)" aria-label="${i18n.t('row.menu.more')}">⋯</button>
             <div class="floating-menu ${isOpen ? 'open' : ''}">
-                <button class="floating-menu-item" onclick="window.previewRecording('${encodedPath}')">${i18n.t('row.menu.preview')}</button>
-                <button class="floating-menu-item" onclick="window.runDefaultAnalysis('${encodedPath}')">${i18n.t('row.menu.analyze')}</button>
                 <button class="floating-menu-item" onclick="window.renameRecording('${encodedPath}')">${i18n.t('row.menu.rename')}</button>
                 <button class="floating-menu-item" onclick="window.locateRecording('${encodedPath}')">${i18n.t('row.menu.locate')}</button>
                 <button class="floating-menu-item danger" onclick="window.deleteRecording('${encodedPath}')">${i18n.t('row.menu.delete')}</button>
@@ -1092,7 +1136,8 @@ function buildRowMenuMarkup(file) {
 }
 
 function renderSelectionBar() {
-    const selectionBar = document.getElementById('selection-bar');
+    const selectionMeta = document.getElementById('selection-meta');
+    const selectionActions = document.getElementById('selection-actions');
     const selectionLabel = document.getElementById('selection-label');
     const selectionTitle = document.getElementById('selection-title');
     const previewButton = document.getElementById('selection-preview-btn');
@@ -1101,7 +1146,7 @@ function renderSelectionBar() {
     const deleteButton = document.getElementById('selection-delete-btn');
     const moreMenu = document.getElementById('selection-more-menu');
 
-    if (!selectionBar || !selectionLabel || !selectionTitle || !previewButton || !analysisButton || !moreButton || !deleteButton || !moreMenu) {
+    if (!selectionMeta || !selectionActions || !selectionLabel || !selectionTitle || !previewButton || !analysisButton || !moreButton || !deleteButton || !moreMenu) {
         return;
     }
 
@@ -1110,10 +1155,13 @@ function renderSelectionBar() {
     const singleSelected = selectedCount === 1 ? selectedFiles[0] : null;
     const singleSelectionEnabled = selectedCount === 1;
 
+    // 批量操作收纳在表头工具条里（高度固定），勾选时不再插入新行、列表不会跳动
+    selectionMeta.classList.toggle('hidden', selectedCount === 0);
+    selectionActions.classList.toggle('hidden', selectedCount === 0);
+    if (selectedCount === 0) return;
+
     selectionLabel.textContent = i18n.t('sel.count', selectedCount);
-    selectionTitle.textContent = selectedCount === 0
-        ? i18n.t('sel.title.empty')
-        : (singleSelected ? singleSelected.name : i18n.t('sel.title.multi'));
+    selectionTitle.textContent = singleSelected ? singleSelected.name : i18n.t('sel.title.multi');
 
     previewButton.disabled = !singleSelectionEnabled;
     analysisButton.disabled = !singleSelectionEnabled;
@@ -1161,16 +1209,19 @@ function renderRecordings() {
                     <div class="row-title-line">
                         <div class="item-title">${escapeHtml(file.name)}</div>
                         ${highlighted ? `<div class="title-inline-tag">${i18n.t('list.tag.latest')}</div>` : ''}
-                        ${buildRowMenuMarkup(file)}
                     </div>
                     <div class="item-meta">${escapeHtml(formatDate(file.mtime))} · ${escapeHtml(formatBytes(file.size))}</div>
                 </div>
                 <div class="col-block">
                     <div class="item-title">${escapeHtml(file.durationStr || '0:00')}</div>
-                    <div class="col-muted">${escapeHtml(file.analysis?.provider || '')}</div>
                 </div>
                 <div class="col-block status-cell">
                     <div class="status-pill ${analysisState.className}"><span class="status-dot ${analysisState.className}"></span>${analysisState.label}</div>
+                </div>
+                <div class="row-actions">
+                    <button class="mini-btn" onclick="window.previewRecording('${encodeURIComponent(file.path)}')">${i18n.t('sel.btn.preview')}</button>
+                    <button class="mini-btn primary" onclick="window.runDefaultAnalysis('${encodeURIComponent(file.path)}')">${i18n.t('sel.btn.analyze')}</button>
+                    ${buildRowMenuMarkup(file)}
                 </div>
             </div>
         `;
@@ -1182,38 +1233,311 @@ function renderRecordings() {
     pagination.querySelector('button:last-child').disabled = state.recordings.currentPage >= totalPages - 1;
 }
 
+// 只在内容真的变了时写 DOM：updateRecordingUI 会被 status/mode/pause 等多个回调连续调用，
+// 重复写入相同内容会让浏览器重排一次，观感上就是文字"跳一下"
+function setText(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+}
+
+function setHtml(el, html) {
+    if (el && el.innerHTML !== html) el.innerHTML = html;
+}
+
 function updateRecordingUI() {
     const livePill = document.getElementById('recording-live-pill');
+    const liveLabel = document.getElementById('recording-live-label');
     const recordButton = document.getElementById('btn-record-now');
     const pauseButton = document.getElementById('btn-pause-record');
     const recordClock = document.getElementById('recording-clock');
     const recordMeta = document.getElementById('recording-meta');
+    const importButton = document.getElementById('btn-import');
+    const consoleHint = document.getElementById('console-hint');
+    const modeSwitch = document.getElementById('record-mode-switch');
+    const micMode = document.getElementById('mode-mic');
+    const meetingMode = document.getElementById('mode-meeting');
+    const systemMode = document.getElementById('mode-system');
+    const recordButtonLabel = document.getElementById('record-button-label');
+    const recordButtonDot = document.getElementById('record-button-dot');
+    const recordWave = document.getElementById('record-wave');
+
+    const meetingSupported = hasNativeHandler('startMeetingRecording');
+    const systemSupported = hasNativeHandler('startSystemRecording');
+    const listenSources = state.audioSources || [];
+    const listenCount = listenSources.filter((source) => source.listening).length;
+    const systemList = Boolean(window.__audioagentWindows) && state.recordMode === 'system';
+    if (!meetingSupported && state.recordMode === 'meeting') {
+        state.recordMode = 'mic';
+    }
+    if (!systemSupported && state.recordMode === 'system') {
+        state.recordMode = 'mic';
+    }
 
     if (livePill) {
-        livePill.classList.toggle('hidden', !state.isRecording);
+        livePill.classList.toggle('hidden', !state.isRecording && listenCount === 0);
+    }
+
+    let liveText = i18n.t('focus.live');
+    if (state.isRecordingStopping) liveText = i18n.t('focus.live.saving');
+    else if (listenCount > 0 && !state.isRecording) liveText = i18n.t('listen.count', listenCount);
+    else if (state.recordingMode === 'system') liveText = i18n.t('focus.live.system');
+    else if (state.recordingMode === 'system_only') liveText = i18n.t('focus.live.systemonly');
+    else if (state.recordingMode === 'mic') liveText = i18n.t('focus.live.mic');
+    setText(liveLabel, liveText);
+
+    if (micMode) {
+        micMode.classList.toggle('active', state.recordMode === 'mic');
+    }
+
+    if (meetingMode) {
+        // 会议录音（系统声音 + 麦克风）仅在原生端支持时出现
+        meetingMode.classList.toggle('hidden', !meetingSupported);
+        meetingMode.classList.toggle('active', state.recordMode === 'meeting');
+    }
+
+    if (systemMode) {
+        systemMode.classList.toggle('hidden', !systemSupported);
+        systemMode.classList.toggle('active', state.recordMode === 'system');
+    }
+
+    if (modeSwitch) {
+        modeSwitch.classList.toggle('hidden', state.isRecording);
     }
 
     if (recordButton) {
-        recordButton.textContent = state.isRecording ? i18n.t('btn.stop') : i18n.t('btn.record');
-        recordButton.title = state.isRecording ? i18n.t('btn.stop.title') : i18n.t('btn.record.title');
+        recordButton.classList.toggle('hidden', systemList && !state.isRecording);
+        const idleLabel = state.recordMode === 'meeting'
+            ? i18n.t('btn.meeting')
+            : (state.recordMode === 'system' ? i18n.t('btn.system') : i18n.t('btn.record'));
+        const idleTitle = state.recordMode === 'meeting'
+            ? i18n.t('btn.meeting.title')
+            : (state.recordMode === 'system' ? i18n.t('btn.system.title') : i18n.t('btn.record.title'));
+        const label = state.isRecordingStopping
+            ? i18n.t('btn.saving')
+            : (state.isRecording ? i18n.t('btn.stop') : idleLabel);
+        recordButton.title = state.isRecordingStopping
+            ? i18n.t('btn.saving.title')
+            : (state.isRecording ? i18n.t('btn.stop.title') : idleTitle);
+        recordButton.disabled = state.isRecordingStopping;
+        setText(recordButtonLabel, label);
+        if (recordButtonDot) recordButtonDot.classList.toggle('hidden', state.isRecording);
+        if (recordWave) recordWave.classList.toggle('hidden', !state.isRecording || state.isRecordingStopping || state.isRecordingPaused);
+        renderRecordingWave();
     }
 
+    // 暂停与导入共用同一个位置：录音中显示暂停，空闲时显示导入，按钮组高度恒定
     if (pauseButton) {
         pauseButton.classList.toggle('hidden', !state.isRecording);
-        pauseButton.textContent = state.isRecordingPaused ? i18n.t('btn.resume') : i18n.t('btn.pause');
+        setText(pauseButton, state.isRecordingPaused ? i18n.t('btn.resume') : i18n.t('btn.pause'));
         pauseButton.title = state.isRecordingPaused ? i18n.t('btn.resume.title') : i18n.t('btn.pause.title');
+        pauseButton.disabled = state.isRecordingStopping;
     }
 
-    if (recordMeta) {
-        recordMeta.innerHTML = state.isRecording
+    if (importButton) {
+        importButton.classList.toggle('hidden', state.isRecording);
+    }
+
+    setHtml(recordMeta, state.isRecordingStopping
+        ? i18n.t('focus.meta.saving')
+        : (state.isRecording
             ? (state.isRecordingPaused ? i18n.t('focus.meta.paused') : i18n.t('focus.meta.recording'))
-            : i18n.t('focus.meta.idle');
+            : (systemList ? i18n.t('console.hint.system') : i18n.t('focus.meta.idle'))));
+
+    if (consoleHint) {
+        // 麦克风模式自我解释，只有会议模式和录音中才补一句说明；元素本身常驻以固定高度
+        const showHint = !systemList && (state.isRecording || state.recordMode !== 'mic');
+        const idleHint = state.recordMode === 'system' ? i18n.t('console.hint.system') : i18n.t('console.hint.meeting');
+        setHtml(consoleHint, state.isRecordingStopping
+            ? i18n.t('console.hint.saving')
+            : (showHint
+                ? (state.isRecording ? i18n.t('console.hint.recording') : idleHint)
+                : ''));
     }
 
     if (!state.isRecording && recordClock) {
-        recordClock.textContent = i18n.t('focus.clock.ready');
+        const longest = listenCount > 0 ? longestListenClock() : '';
+        setText(recordClock, longest || i18n.t('focus.clock.ready'));
+    }
+
+    updateFlowBar();
+    renderListenPanel();
+}
+
+const RECORDING_WAVE_BAR_COUNT = 24;
+
+function ensureRecordingWaveBars() {
+    const container = document.getElementById('record-wave-bars');
+    if (!container) return [];
+    if (container.children.length !== RECORDING_WAVE_BAR_COUNT) {
+        container.replaceChildren();
+        for (let i = 0; i < RECORDING_WAVE_BAR_COUNT; i++) {
+            container.appendChild(document.createElement('i'));
+        }
+    }
+    return Array.from(container.children);
+}
+
+function renderRecordingWave() {
+    const bars = ensureRecordingWaveBars();
+    const history = state.recordingWaveHistory;
+    const offset = RECORDING_WAVE_BAR_COUNT - history.length;
+    bars.forEach((bar, index) => {
+        const level = index >= offset && offset >= 0 ? history[index - offset] || 0 : 0;
+        bar.style.height = `${2 + Math.min(1, level) * 14}px`;
+    });
+}
+
+function pushRecordingLevel(rawLevel) {
+    if (!state.isRecording || state.isRecordingPaused || state.isRecordingStopping) return;
+    const numeric = Number(rawLevel);
+    const peak = Number.isFinite(numeric) ? Math.max(0, Math.min(1, numeric)) : 0;
+    // 峰值做轻度感知映射，小声音也能看清，但数据仍全部来自原生真实采样。
+    const level = Math.min(1, Math.sqrt(peak) * 1.35);
+    state.recordingWaveHistory.push(level);
+    if (state.recordingWaveHistory.length > RECORDING_WAVE_BAR_COUNT) {
+        state.recordingWaveHistory.shift();
+    }
+    renderRecordingWave();
+}
+
+// 主流程指示：录制 -> 查看 -> 分析。录音中停在第 1 步；录完推进到第 2 步；
+// 已发起分析的文件推进到第 3 步。低频配置如未就绪，只在流程条右侧提示一次。
+function updateFlowBar() {
+    const flowbar = document.querySelector('.flowbar');
+    const step1 = document.getElementById('flow-step-1');
+    const step2 = document.getElementById('flow-step-2');
+    const step3 = document.getElementById('flow-step-3');
+    const hint = document.getElementById('flow-hint');
+
+    // 三步指引只服务新用户，关掉就记住（localStorage），之后不再占用首屏
+    if (flowbar) {
+        flowbar.classList.toggle('hidden', state.flowGuideDismissed);
+    }
+    if (state.flowGuideDismissed) {
+        renderUnconfiguredNotice();
+        return;
+    }
+
+    if (!step1 || !step2 || !step3) return;
+
+    const finished = Boolean(state.lastFinishedPath);
+    // 只看最近录完的这一条有没有进入分析，避免被历史文件带偏
+    const lastFile = state.lastFinishedPath
+        ? state.recordings.files.find((file) => file.path === state.lastFinishedPath)
+        : null;
+    const analyzed = Boolean(lastFile
+        && (lastFile.analysis?.status === 'submitted' || lastFile.analysis?.status === 'completed'));
+
+    const stepClass = (el, className) => {
+        el.classList.remove('active', 'done');
+        if (className) el.classList.add(className);
+    };
+
+    if (state.isRecording) {
+        stepClass(step1, 'active');
+        stepClass(step2, null);
+        stepClass(step3, null);
+    } else if (finished && !analyzed) {
+        stepClass(step1, 'done');
+        stepClass(step2, 'active');
+        stepClass(step3, null);
+    } else if (finished && analyzed) {
+        stepClass(step1, 'done');
+        stepClass(step2, 'done');
+        stepClass(step3, 'active');
+    } else {
+        stepClass(step1, 'active');
+        stepClass(step2, null);
+        stepClass(step3, null);
+    }
+
+    setText(step1.querySelector('.n'), finished && !state.isRecording ? '✓' : '1');
+
+    if (hint) {
+        const unconfigured = state.recordings.files.some((file) => file?.analysis?.status === 'unconfigured');
+        let nextKey = 'flow.hint.record';
+        if (state.isRecordingStopping) {
+            nextKey = 'flow.hint.saving';
+        } else if (state.isRecording) {
+            nextKey = 'flow.hint.stop';
+        } else if (finished && !analyzed) {
+            nextKey = 'flow.hint.analyze';
+        } else if (finished && analyzed) {
+            nextKey = 'flow.hint.review';
+        }
+        hint.classList.remove('hidden');
+        // 流程条右侧只放"下一步做什么"；低频的配置问题只在没在录音、且真的挡路时才插进来
+        const showUnconfigured = unconfigured && !state.isRecording && !analyzed;
+        setHtml(hint, showUnconfigured
+            ? `${i18n.t('flow.hint.unconfigured')}<button onclick="window.switchPage('settings')">${i18n.t('flow.hint.configure')}</button>`
+            : `${i18n.t('flow.hint.next')}${i18n.t(nextKey)}`);
     }
 }
+
+// 录音结束后置顶的「最新」条：把高频下一步（试听 / 分析）放在最顺手的位置，
+// 省掉「到列表里找 -> 勾选 -> 点分析」这几步。
+function renderLatestBar() {
+    const bar = document.getElementById('latest-bar');
+    if (!bar) return;
+
+    const path = state.lastFinishedPath;
+    const file = path ? state.recordings.files.find((item) => item.path === path) : null;
+    if (!file) {
+        bar.classList.add('hidden');
+        return;
+    }
+
+    bar.classList.remove('hidden');
+    const name = document.getElementById('latest-name');
+    const meta = document.getElementById('latest-meta');
+    const previewButton = document.getElementById('latest-preview-btn');
+    const analyzeButton = document.getElementById('latest-analyze-btn');
+    if (name) name.textContent = file.name;
+    if (meta) meta.textContent = `${file.durationStr || '--:--'} · ${formatBytes(file.size || 0)} · ${formatDate(file.mtime)}`;
+    if (previewButton) previewButton.onclick = () => window.previewRecording(encodeURIComponent(file.path));
+    if (analyzeButton) analyzeButton.onclick = () => window.runDefaultAnalysis(encodeURIComponent(file.path));
+}
+
+window.dismissLatest = function () {
+    state.lastFinishedPath = null;
+    renderLatestBar();
+    updateRecordingUI();
+};
+
+// 关掉三步指引：说明用户已经知道怎么用，之后不再占用首屏，选择会被记住
+window.dismissFlowGuide = function () {
+    state.flowGuideDismissed = true;
+    try {
+        localStorage.setItem(FLOW_GUIDE_KEY, '1');
+    } catch (error) {
+        console.error('Failed to persist flow guide state:', error);
+    }
+    updateFlowBar();
+};
+
+// 指引关掉后，唯一的例外是"分析没配置"这类真会挡路的问题——改在控制台就地提示
+function renderUnconfiguredNotice() {
+    const notice = document.getElementById('config-notice');
+    if (!notice) return;
+    const unconfigured = state.recordings.files.some((file) => file?.analysis?.status === 'unconfigured');
+    notice.classList.toggle('hidden', !unconfigured);
+    if (unconfigured) {
+        notice.innerHTML = `${i18n.t('flow.hint.unconfigured')}<button onclick="window.switchPage('settings')">${i18n.t('flow.hint.configure')}</button>`;
+    }
+}
+
+window.setRecordMode = function (mode) {
+    if (state.isRecording) return;
+    if (mode === 'meeting' && !hasNativeHandler('startMeetingRecording')) {
+        showAlert(i18n.t('alert.meeting_unavailable'), 'info');
+        return;
+    }
+    if (mode === 'system' && !hasNativeHandler('startSystemRecording')) {
+        showAlert(i18n.t('alert.meeting_unavailable'), 'info');
+        return;
+    }
+    state.recordMode = ['meeting', 'system'].includes(mode) ? mode : 'mic';
+    updateRecordingUI();
+};
 
 function startRecordingTimer() {
     // 仅清理定时器，保留 recordingStartedAt，暂停恢复后才能接着计时
@@ -1268,6 +1592,15 @@ window.switchPage = function (page) {
     document.querySelectorAll('.page').forEach((section) => {
         section.classList.toggle('active', section.id === `page-${page}`);
     });
+
+    // 顶栏按页面切换：录音页给搜索 + 设置入口，设置页给返回入口
+    const workspaceActions = document.getElementById('topbar-workspace-actions');
+    const settingsActions = document.getElementById('topbar-settings-actions');
+    const brandSub = document.getElementById('brand-sub');
+    const isSettings = page === 'settings';
+    if (workspaceActions) workspaceActions.classList.toggle('hidden', isSettings);
+    if (settingsActions) settingsActions.classList.toggle('hidden', !isSettings);
+    if (brandSub) brandSub.textContent = i18n.t(isSettings ? 'nav.settings' : 'nav.recordings');
 };
 
 window.changePage = function (delta) {
@@ -1453,6 +1786,8 @@ window.saveDisplaySettings = async function (options = {}) {
             i18n.applyToDOM();
             renderSettingsInfo();
             renderRecordings();
+            renderLatestBar();
+            updateRecordingUI();
         }
         applyThemePreference();
         if (showSuccess) {
@@ -1472,6 +1807,8 @@ window.saveDisplaySettings = async function (options = {}) {
             i18n.applyToDOM();
             renderSettingsInfo();
             renderRecordings();
+            renderLatestBar();
+            updateRecordingUI();
         }
         applyThemePreference();
         renderSettingsInfo();
@@ -1766,34 +2103,284 @@ window.onImportFinished = function (importedCount, skippedCount) {
 };
 
 window.triggerRecordNow = function () {
-    const button = document.getElementById('btn-record-now');
+    if (state.isRecordingStopping) return;
     if (!window.webkit?.messageHandlers) {
         showAlert(i18n.t('alert.record_mac_only'), 'info');
         return;
     }
 
+    // 不再写入"启动中/停止中"这类过渡文案：原生回调回来后才会真正刷新按钮，
+    // 提前改字会让标签闪一下再变（用户可见的跳动）。
     if (state.isRecording) {
-        if (button) button.textContent = i18n.t('rec.stopping');
         window.webkit.messageHandlers.stopRecording.postMessage({});
+        return;
+    }
+
+    if ((state.audioSources || []).some((source) => source.listening)) {
+        showAlert(i18n.t('listen.blocked'), 'warning');
+        return;
+    }
+
+    if (state.recordMode === 'meeting' && hasNativeHandler('startMeetingRecording')) {
+        window.webkit.messageHandlers.startMeetingRecording.postMessage({});
+    } else if (state.recordMode === 'system') {
+        return;
     } else {
-        if (button) button.textContent = i18n.t('rec.starting');
         window.webkit.messageHandlers.startRecording.postMessage({});
     }
 };
 
+window.triggerMeetingRecord = function () {
+    window.setRecordMode('meeting');
+    window.triggerRecordNow();
+};
+
 window.triggerPauseRecording = function () {
-    const button = document.getElementById('btn-pause-record');
     if (!window.webkit?.messageHandlers) {
         showAlert(i18n.t('alert.record_mac_only'), 'info');
         return;
     }
-    if (!state.isRecording) { return; }
-    if (button) button.textContent = state.isRecordingPaused ? i18n.t('rec.resuming') : i18n.t('rec.pausing');
+    if (!state.isRecording || state.isRecordingStopping) { return; }
+    // 同样不写过渡文案，等 onRecordingPause 回调回来统一刷新
     window.webkit.messageHandlers.pauseRecording.postMessage({});
 };
 
+function renderListenPanel() {
+    const panel = document.getElementById('listen-panel');
+    if (!panel) return;
+    const sources = state.audioSources || [];
+    const listenCount = sources.filter((source) => source.listening).length;
+    const show = Boolean(window.__audioagentWindows) && (state.recordMode === 'system' || listenCount > 0);
+    panel.classList.toggle('hidden', !show);
+    syncAudioSourceWatch();
+    if (!show) {
+        stopListenClock();
+        return;
+    }
+
+    const list = document.getElementById('listen-list');
+    const empty = document.getElementById('listen-empty');
+    const count = document.getElementById('listen-count');
+    const stopAll = document.getElementById('listen-stop-all');
+    if (empty) {
+        empty.classList.toggle('hidden', !state.audioSourcesReady || sources.length > 0);
+        setText(empty, i18n.t('listen.empty'));
+    }
+    if (count) {
+        count.classList.toggle('hidden', listenCount === 0);
+        setText(count, listenCount > 0 ? i18n.t('listen.count', listenCount) : '');
+    }
+    if (stopAll) {
+        stopAll.classList.toggle('hidden', listenCount === 0);
+        setText(stopAll, i18n.t('listen.stop_all'));
+    }
+
+    const key = sources.map((source) => [source.pid, source.name, source.title].join('|')).join(';');
+    if (list && key !== state.audioSourceKey) {
+        state.audioSourceKey = key;
+        buildListenRows(list, sources);
+    } else if (list) {
+        sources.forEach((source) => {
+            const row = list.querySelector(`[data-pid="${source.pid}"]`);
+            if (row) paintListenRow(row, source);
+        });
+    }
+
+    if (listenCount > 0) startListenClock();
+    else stopListenClock();
+}
+
+function buildListenRows(list, sources) {
+    list.replaceChildren();
+    sources.forEach((source) => {
+        const row = document.createElement('div');
+        row.className = 'listen-row';
+        row.dataset.pid = String(source.pid);
+
+        const who = document.createElement('div');
+        who.className = 'listen-who';
+        const name = document.createElement('div');
+        name.className = 'listen-name';
+        name.textContent = source.name || '';
+        who.appendChild(name);
+        if (source.title) {
+            const title = document.createElement('div');
+            title.className = 'listen-title';
+            title.textContent = source.title;
+            who.appendChild(title);
+        }
+
+        const badge = document.createElement('span');
+        badge.className = 'listen-badge';
+        const meter = document.createElement('span');
+        meter.className = 'listen-meter';
+        meter.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 12; i += 1) meter.appendChild(document.createElement('i'));
+        const time = document.createElement('span');
+        time.className = 'listen-time';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mini-btn';
+        row.append(who, badge, meter, time, button);
+        list.appendChild(row);
+        paintListenRow(row, source);
+    });
+}
+
+function paintListenRow(row, source) {
+    const badge = row.querySelector('.listen-badge');
+    const time = row.querySelector('.listen-time');
+    const button = row.querySelector('button');
+    const playing = Number(source.peak) > 0.02;
+    if (badge) {
+        badge.classList.toggle('is-live', Boolean(source.listening));
+        badge.textContent = source.stopping
+            ? i18n.t('listen.saving')
+            : (source.listening
+                ? i18n.t('listen.listening')
+                : (playing ? i18n.t('listen.not_recording') : i18n.t('listen.idle')));
+    }
+    if (time) {
+        if (source.listening && source.startedAt) {
+            time.dataset.started = String(source.startedAt);
+            time.classList.remove('is-empty');
+            time.textContent = formatSeconds(Math.floor((Date.now() - source.startedAt) / 1000));
+        } else {
+            delete time.dataset.started;
+            time.classList.add('is-empty');
+            time.textContent = '—';
+        }
+    }
+    if (button) {
+        button.classList.toggle('danger-btn', Boolean(source.listening));
+        button.disabled = Boolean(source.stopping);
+        button.textContent = source.stopping
+            ? i18n.t('listen.saving')
+            : (source.listening ? i18n.t('listen.stop') : i18n.t('listen.record'));
+        button.onclick = () => {
+            if (source.listening) window.stopAppListen(source.pid);
+            else window.startAppListen(source.pid);
+        };
+    }
+    paintListenMeter(row, source.pid);
+}
+
+function paintListenMeter(row, pid) {
+    const bars = row.querySelectorAll('.listen-meter i');
+    const history = state.audioPeaks[String(pid)] || [];
+    const offset = bars.length - history.length;
+    bars.forEach((bar, index) => {
+        const level = index >= offset && offset >= 0 ? history[index - offset] || 0 : 0;
+        bar.style.height = `${2 + Math.min(1, level) * 14}px`;
+        bar.style.opacity = level > 0.02 ? '1' : '0.35';
+    });
+}
+
+function longestListenClock() {
+    let oldest = 0;
+    (state.audioSources || []).forEach((source) => {
+        if (source.listening && source.startedAt && (oldest === 0 || source.startedAt < oldest)) {
+            oldest = source.startedAt;
+        }
+    });
+    if (!oldest) return '';
+    return formatSeconds(Math.floor((Date.now() - oldest) / 1000));
+}
+
+function tickListenClock() {
+    document.querySelectorAll('.listen-time[data-started]').forEach((el) => {
+        const started = Number(el.dataset.started);
+        if (!started) return;
+        const text = formatSeconds(Math.floor((Date.now() - started) / 1000));
+        if (el.textContent !== text) el.textContent = text;
+    });
+    if (!state.isRecording) {
+        const clock = document.getElementById('recording-clock');
+        const longest = longestListenClock();
+        if (clock && longest) setText(clock, longest);
+    }
+}
+
+function startListenClock() {
+    if (state.listenClockId) return;
+    state.listenClockId = window.setInterval(tickListenClock, 1000);
+}
+
+function stopListenClock() {
+    if (!state.listenClockId) return;
+    window.clearInterval(state.listenClockId);
+    state.listenClockId = null;
+}
+
+function syncAudioSourceWatch() {
+    if (!window.__audioagentWindows || !window.webkit?.messageHandlers) return;
+    const listening = (state.audioSources || []).some((source) => source.listening);
+    const need = state.recordMode === 'system' || listening;
+    if (need === state.watchingAudioSources) return;
+    state.watchingAudioSources = need;
+    const name = need ? 'watchAudioSources' : 'unwatchAudioSources';
+    window.webkit.messageHandlers[name].postMessage({});
+}
+
+window.onAudioSources = function (sources) {
+    const next = Array.isArray(sources) ? sources : [];
+    const alive = new Set(next.map((source) => String(source.pid)));
+    Object.keys(state.audioPeaks).forEach((pid) => {
+        if (!alive.has(pid)) delete state.audioPeaks[pid];
+    });
+    next.forEach((source) => {
+        const key = String(source.pid);
+        const history = state.audioPeaks[key] || [];
+        const peak = Math.max(0, Math.min(1, Number(source.peak) || 0));
+        history.push(Math.min(1, Math.sqrt(peak) * 1.35));
+        while (history.length > 12) history.shift();
+        state.audioPeaks[key] = history;
+    });
+    state.audioSources = next;
+    state.audioSourcesReady = true;
+    updateRecordingUI();
+};
+
+window.onAppListenFinished = function (finalPath) {
+    if (!finalPath) return;
+    state.recordings.highlightPath = finalPath;
+    state.lastFinishedPath = finalPath;
+    loadAllFiles(true).then(() => {
+        renderLatestBar();
+        updateFlowBar();
+        setTimeout(() => {
+            state.recordings.highlightPath = null;
+            renderRecordings();
+        }, 5000);
+    });
+};
+
+window.startAppListen = function (pid) {
+    if (!window.webkit?.messageHandlers) return;
+    window.webkit.messageHandlers.startAppListen.postMessage({ pid: Number(pid) });
+};
+
+window.stopAppListen = function (pid) {
+    if (!window.webkit?.messageHandlers) return;
+    window.webkit.messageHandlers.stopAppListen.postMessage({ pid: Number(pid) });
+};
+
+window.stopAllAppListen = function () {
+    if (!window.webkit?.messageHandlers) return;
+    window.webkit.messageHandlers.stopAllAppListen.postMessage({});
+};
+
+window.onRecordingLevel = function (level) {
+    pushRecordingLevel(level);
+};
+
 window.onRecordingPause = function (isPaused) {
+    if (state.isRecordingStopping) return;
     state.isRecordingPaused = !!isPaused;
+    if (state.isRecordingPaused) {
+        state.recordingWaveHistory = [];
+        renderRecordingWave();
+    }
     if (state.isRecordingPaused) {
         pauseRecordingTimer();
     } else {
@@ -1802,9 +2389,27 @@ window.onRecordingPause = function (isPaused) {
     updateRecordingUI();
 };
 
+window.onRecordingMode = function (mode) {
+    state.recordingMode = mode || null;
+    updateRecordingUI();
+};
+
+window.onRecordingStopping = function () {
+    state.isRecording = true;
+    state.isRecordingPaused = false;
+    state.isRecordingStopping = true;
+    stopRecordingTimer();
+    updateRecordingUI();
+};
+
 window.onRecordingStatus = function (isRecording, finalPath) {
     state.isRecording = isRecording;
     state.isRecordingPaused = false;
+    state.isRecordingStopping = false;
+    state.recordingWaveHistory = [];
+    if (!isRecording) {
+        state.recordingMode = null;
+    }
 
     if (isRecording) {
         state.recordingStartedAt = Date.now();
@@ -1817,7 +2422,10 @@ window.onRecordingStatus = function (isRecording, finalPath) {
 
     if (!isRecording && finalPath) {
         state.recordings.highlightPath = finalPath;
+        state.lastFinishedPath = finalPath;
         loadAllFiles(true).then(() => {
+            renderLatestBar();
+            updateFlowBar();
             setTimeout(() => {
                 state.recordings.highlightPath = null;
                 renderRecordings();
