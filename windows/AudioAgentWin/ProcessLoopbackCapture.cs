@@ -85,31 +85,17 @@ namespace AudioAgentWin
         {
             IAudioClient client = null;
             IAudioCaptureClient capture = null;
-            IntPtr mixFormat = IntPtr.Zero;
             IntPtr requestedFormat = IntPtr.Zero;
             Exception runError = null;
             var started = false;
             try
             {
-                (client, mixFormat) = Activate(_processId);
-                var managed = WaveFormat.MarshalFromPtr(mixFormat);
-                var useMix = managed.Encoding == WaveFormatEncoding.IeeeFloat && managed.BitsPerSample == 32;
-                IntPtr formatPtr;
-                if (useMix)
-                {
-                    _format = managed;
-                    formatPtr = mixFormat;
-                }
-                else
-                {
-                    _format = WaveFormat.CreateIeeeFloatWaveFormat(managed.SampleRate > 0 ? managed.SampleRate : 48000, Math.Max(1, managed.Channels));
-                    requestedFormat = AllocFloatFormat(_format.SampleRate, _format.Channels);
-                    formatPtr = requestedFormat;
-                }
-
-                var flags = LoopbackFlag | EventCallbackFlag;
-                if (!useMix) flags |= AutoConvertFlag | SrcDefaultQualityFlag;
-                var hr = client.Initialize(0, flags, 0, 0, formatPtr, IntPtr.Zero);
+                client = Activate(_processId);
+                // This virtual device does not implement GetMixFormat. Ask for 48 kHz float and let WASAPI convert.
+                _format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+                requestedFormat = AllocFloatFormat(48000, 2);
+                var flags = LoopbackFlag | EventCallbackFlag | AutoConvertFlag | SrcDefaultQualityFlag;
+                var hr = client.Initialize(0, flags, 0, 0, requestedFormat, IntPtr.Zero);
                 if (hr < 0) throw new InvalidOperationException($"无法初始化进程声音采集：{Marshal.GetExceptionForHR(hr).Message}");
 
                 hr = client.SetEventHandle(_bufferEvent.SafeWaitHandle.DangerousGetHandle());
@@ -141,7 +127,6 @@ namespace AudioAgentWin
                 {
                     try { client?.Stop(); } catch { }
                 }
-                if (mixFormat != IntPtr.Zero) Marshal.FreeCoTaskMem(mixFormat);
                 if (requestedFormat != IntPtr.Zero) Marshal.FreeHGlobal(requestedFormat);
                 capture = null;
                 if (client != null)
@@ -198,7 +183,7 @@ namespace AudioAgentWin
             }
         }
 
-        private static (IAudioClient client, IntPtr mixFormat) Activate(int processId)
+        private static IAudioClient Activate(int processId)
         {
             var activation = new AudioClientActivationParams
             {
@@ -208,38 +193,42 @@ namespace AudioAgentWin
             };
             var activationSize = Marshal.SizeOf<AudioClientActivationParams>();
             var activationPtr = Marshal.AllocHGlobal(activationSize);
-            var variantPtr = Marshal.AllocHGlobal(64);
+            var variantPtr = Marshal.AllocHGlobal(Marshal.SizeOf<BlobPropVariant>());
             try
             {
                 Marshal.StructureToPtr(activation, activationPtr, false);
-                for (var i = 0; i < 64; i++) Marshal.WriteByte(variantPtr, i, 0);
-                var hr = NativeMethods.InitPropVariantFromBuffer(activationPtr, (uint)activationSize, variantPtr);
-                if (hr < 0) throw new InvalidOperationException($"无法准备进程声音参数：{Marshal.GetExceptionForHR(hr).Message}");
+                // Process loopback requires VT_BLOB. InitPropVariantFromBuffer writes a byte vector and is rejected.
+                var variant = new BlobPropVariant
+                {
+                    vt = 65,
+                    cbSize = (uint)activationSize,
+                    blobData = activationPtr
+                };
+                Marshal.StructureToPtr(variant, variantPtr, false);
 
                 var iid = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
                 var handler = new ActivateHandler();
-                hr = NativeMethods.ActivateAudioInterfaceAsync(@"VAD\Process_Loopback", ref iid, variantPtr, handler, out _);
-                if (hr < 0) throw new InvalidOperationException($"无法打开进程声音：{Marshal.GetExceptionForHR(hr).Message}");
+                var hr = NativeMethods.ActivateAudioInterfaceAsync(@"VAD\Process_Loopback", ref iid, variantPtr, handler, out _);
+                if (hr < 0) throw HResult("无法打开进程声音", hr);
                 if (!handler.Done.WaitOne(8000)) throw new InvalidOperationException("进程声音接口没有响应");
                 if (handler.Hr < 0 || handler.Client == null)
                 {
                     var code = handler.Hr < 0 ? handler.Hr : unchecked((int)0x80004002);
-                    throw new InvalidOperationException($"无法打开进程声音：{Marshal.GetExceptionForHR(code).Message}");
+                    throw HResult("无法打开进程声音", code);
                 }
 
-                hr = handler.Client.GetMixFormat(out var mixFormat);
-                if (hr < 0 || mixFormat == IntPtr.Zero)
-                {
-                    throw new InvalidOperationException($"无法读取进程声音格式：{Marshal.GetExceptionForHR(hr).Message}");
-                }
-                return (handler.Client, mixFormat);
+                return handler.Client;
             }
             finally
             {
-                NativeMethods.PropVariantClear(variantPtr);
                 Marshal.FreeHGlobal(variantPtr);
                 Marshal.FreeHGlobal(activationPtr);
             }
+        }
+
+        private static InvalidOperationException HResult(string action, int hr)
+        {
+            return new InvalidOperationException($"{action}：{Marshal.GetExceptionForHR(hr).Message} (0x{hr:X8})");
         }
 
         private static IntPtr AllocFloatFormat(int sampleRate, int channels)
@@ -262,6 +251,14 @@ namespace AudioAgentWin
             public int ActivationType;
             public uint TargetProcessId;
             public int ProcessLoopbackMode;
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 24)]
+        private struct BlobPropVariant
+        {
+            [FieldOffset(0)] public ushort vt;
+            [FieldOffset(8)] public uint cbSize;
+            [FieldOffset(16)] public IntPtr blobData;
         }
 
         private sealed class ActivateHandler : IActivateAudioInterfaceCompletionHandler
@@ -344,12 +341,6 @@ namespace AudioAgentWin
                 IntPtr activationParams,
                 IActivateAudioInterfaceCompletionHandler handler,
                 out IActivateAudioInterfaceAsyncOperation operation);
-
-            [DllImport("propsys.dll", ExactSpelling = true, PreserveSig = true)]
-            public static extern int InitPropVariantFromBuffer(IntPtr buffer, uint size, IntPtr propVariant);
-
-            [DllImport("ole32.dll", ExactSpelling = true, PreserveSig = true)]
-            public static extern int PropVariantClear(IntPtr propVariant);
         }
     }
 }

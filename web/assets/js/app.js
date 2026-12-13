@@ -702,6 +702,10 @@ function hasNativeHandler(name) {
     return Boolean(window.webkit?.messageHandlers?.[name]);
 }
 
+function appListenSupported() {
+    return Boolean(window.__audioagentAppListen || window.__audioagentWindows);
+}
+
 function callNative(name, payload = {}) {
     return new Promise((resolve, reject) => {
         if (!hasNativeHandler(name)) {
@@ -1264,7 +1268,7 @@ function updateRecordingUI() {
     const systemSupported = hasNativeHandler('startSystemRecording');
     const listenSources = state.audioSources || [];
     const listenCount = listenSources.filter((source) => source.listening).length;
-    const systemList = Boolean(window.__audioagentWindows) && state.recordMode === 'system';
+    const systemList = appListenSupported() && state.recordMode === 'system';
     if (!meetingSupported && state.recordMode === 'meeting') {
         state.recordMode = 'mic';
     }
@@ -2150,7 +2154,7 @@ function renderListenPanel() {
     if (!panel) return;
     const sources = state.audioSources || [];
     const listenCount = sources.filter((source) => source.listening).length;
-    const show = Boolean(window.__audioagentWindows) && (state.recordMode === 'system' || listenCount > 0);
+    const show = appListenSupported() && (state.recordMode === 'system' || listenCount > 0);
     panel.classList.toggle('hidden', !show);
     syncAudioSourceWatch();
     if (!show) {
@@ -2313,7 +2317,7 @@ function stopListenClock() {
 }
 
 function syncAudioSourceWatch() {
-    if (!window.__audioagentWindows || !window.webkit?.messageHandlers) return;
+    if (!appListenSupported() || !window.webkit?.messageHandlers) return;
     const listening = (state.audioSources || []).some((source) => source.listening);
     const need = state.recordMode === 'system' || listening;
     if (need === state.watchingAudioSources) return;

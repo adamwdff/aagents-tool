@@ -1413,6 +1413,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
     // Recorders
     var standardRecorder = SimpleAudioRecorder()
     var meetingRecorder: Any? // AudioCaptureManager
+    var appListenBox: Any?
     
     var blinkTimer: Timer?
     let appVersion = "2.2.0"
@@ -1532,8 +1533,19 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         contentController.add(self, name: "saveDesktopExecutorConfig")
         contentController.add(self, name: "testDesktopExecutorConnection")
         contentController.add(self, name: "runAnalysis")
+        if #available(macOS 14.2, *) {
+            contentController.add(self, name: "startSystemRecording")
+            contentController.add(self, name: "watchAudioSources")
+            contentController.add(self, name: "unwatchAudioSources")
+            contentController.add(self, name: "startAppListen")
+            contentController.add(self, name: "stopAppListen")
+            contentController.add(self, name: "stopAllAppListen")
+        }
         
-        let varsScript = "window.recordPath='\(self.recordDir.replacingOccurrences(of:"'",with:"\\'"))';"
+        var varsScript = "window.recordPath='\(self.recordDir.replacingOccurrences(of:"'",with:"\\'"))';"
+        if #available(macOS 14.2, *) {
+            varsScript += "window.__audioagentAppListen=true;"
+        }
         contentController.addUserScript(WKUserScript(source: varsScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webConfiguration.userContentController = contentController
 
@@ -1568,6 +1580,20 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
             manager.onError = { [weak self] error in DispatchQueue.main.async { self?.showAlert(message: error) } }
             self.meetingRecorder = manager
         }
+        if #available(macOS 14.2, *) {
+            appListenController = AppListenController(owner: self)
+        }
+    }
+
+    @available(macOS 14.2, *)
+    var appListenController: AppListenController? {
+        get { appListenBox as? AppListenController }
+        set { appListenBox = newValue }
+    }
+
+    func setAppListenActive(_ active: Bool) {
+        guard !isRecording, let button = statusItem?.button else { return }
+        button.title = active ? "🎧" : "🎙️"
     }
 
     func handleRecordingFinished(path: String) {
@@ -1611,6 +1637,11 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         let stopItem = NSMenuItem(title: "Stop Recording (^S)", action: #selector(stopRecordingAction), keyEquivalent: "s")
         stopItem.keyEquivalentModifierMask = .control
         menu.addItem(stopItem)
+
+        if #available(macOS 14.2, *) {
+            let listenTitle = displayConfig.language == "zh" ? "监听程序声音" : "Listen to App Audio"
+            menu.addItem(NSMenuItem(title: listenTitle, action: #selector(showAppListen), keyEquivalent: ""))
+        }
         
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -1623,7 +1654,13 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    @objc func showAppListen() {
+        showMainWindow()
+        webView?.evaluateJavaScript("if(window.setRecordMode){window.setRecordMode('system');}", completionHandler: nil)
+    }
+
     @objc func startStandardRecording() {
+        if #available(macOS 14.2, *), appListenController?.blockIfListening() == true { return }
         if isRecording { return }
         let filename = "Simple_Record_\(Int(Date().timeIntervalSince1970)).m4a"
         let path = URL(fileURLWithPath: recordDir).appendingPathComponent(filename).path
@@ -1636,6 +1673,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
     }
 
     @objc func startMeetingRecording() {
+        if #available(macOS 14.2, *), appListenController?.blockIfListening() == true { return }
         if isRecording { return }
         let filename = "Meeting_Record_\(Int(Date().timeIntervalSince1970)).m4a"
         let path = URL(fileURLWithPath: recordDir).appendingPathComponent(filename).path
@@ -1666,7 +1704,12 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
     }
 
     @objc func stopRecordingAction() {
-        if !isRecording { return }
+        if !isRecording {
+            if #available(macOS 14.2, *) {
+                appListenController?.stopAll()
+            }
+            return
+        }
         let mode = recordingMode
         isRecording = false
         isRecordingPaused = false
@@ -1764,6 +1807,21 @@ extension AppDelegate: WKScriptMessageHandler {
         else if m.name == "startRecording" { startStandardRecording() }
         else if m.name == "stopRecording" { stopRecordingAction() }
         else if m.name == "pauseRecording" { togglePauseRecordingAction() }
+        else if m.name == "startSystemRecording" || m.name == "watchAudioSources" {
+            if #available(macOS 14.2, *) { appListenController?.watch() }
+        }
+        else if m.name == "unwatchAudioSources" {
+            if #available(macOS 14.2, *) { appListenController?.unwatch() }
+        }
+        else if m.name == "startAppListen" {
+            if #available(macOS 14.2, *) { appListenController?.start(pid: scriptPid(m.body)) }
+        }
+        else if m.name == "stopAppListen" {
+            if #available(macOS 14.2, *) { appListenController?.stop(pid: scriptPid(m.body)) }
+        }
+        else if m.name == "stopAllAppListen" {
+            if #available(macOS 14.2, *) { appListenController?.stopAll() }
+        }
         else if m.name == "importFiles", let b = m.body as? [String: Any], let dirs = b["directories"] as? [String] { importFiles(knownDirs: dirs) }
         else if m.name == "listRecordings", let b = m.body as? [String: Any], let p = b["path"] as? String, let requestId = b["requestId"] as? String { listRecordings(in: p, requestId: requestId) }
         else if m.name == "renameRecording", let b = m.body as? [String: Any], let oldPath = b["oldPath"] as? String, let newName = b["newName"] as? String, let requestId = b["requestId"] as? String { renameRecording(oldPath: oldPath, newName: newName, requestId: requestId) }

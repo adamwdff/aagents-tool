@@ -297,6 +297,7 @@ if (window.chrome && window.chrome.webview) {
   var webview = window.chrome && window.chrome.webview;
   if (!webview) { return; }
   window.__audioagentWindows = true;
+  window.__audioagentAppListen = true;
   window.recordPath = __RECORD_DIR_JSON__;
   window.nativeAnalysisTargets = ['ima'];
 

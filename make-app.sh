@@ -64,7 +64,9 @@ swiftc -o "$MACOS/$APP_NAME" \
         -framework Carbon \
         -framework Quartz \
         -framework QuickLook \
-        M4BToolApp.swift
+        -framework CoreAudio \
+        -framework AudioToolbox \
+        M4BToolApp.swift MacAppListen.swift
 
 if [ $? -ne 0 ]; then
     echo "❌ Swift 编译失败！"
@@ -89,6 +91,8 @@ cat > "$CONTENTS/Info.plist" << 'PLIST'
     <string>AudioAgent needs access to the microphone for recording audio.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>AudioAgent needs screen/audio capture permission to record system sound alongside your microphone.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>AudioAgent records audio from the applications you select.</string>
     <key>CFBundleShortVersionString</key>
     <string>2.2.0</string>
     <key>CFBundleIconFile</key>
