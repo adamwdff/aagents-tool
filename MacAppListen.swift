@@ -314,10 +314,20 @@ private final class ProcessListenRecorder {
     func openGlobal() throws {
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         description.name = "AudioAgent Meeting"
-        try open(description: description)
+        try open(description: description, compressed: true)
+    }
+
+    func openGlobalPCM() throws {
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        description.name = "AudioAgent Meeting"
+        try open(description: description, compressed: false)
     }
 
     func open(description: CATapDescription) throws {
+        try open(description: description, compressed: true)
+    }
+
+    func open(description: CATapDescription, compressed: Bool) throws {
         var createdTap = AudioObjectID(kAudioObjectUnknown)
         var createdAggregate = AudioObjectID(kAudioObjectUnknown)
         var createdProc: AudioDeviceIOProcID?
@@ -358,13 +368,26 @@ private final class ProcessListenRecorder {
             }
 
             let channels = max(1, min(2, Int(format.channelCount)))
-            let settings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: format.sampleRate,
-                AVNumberOfChannelsKey: channels,
-                AVEncoderBitRateKey: 128000
-            ]
-            let audioFile = try AVAudioFile(forWriting: outputURL, settings: settings)
+            let audioFile: AVAudioFile
+            if compressed {
+                let settings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: format.sampleRate,
+                    AVNumberOfChannelsKey: channels,
+                    AVEncoderBitRateKey: 128000
+                ]
+                audioFile = try AVAudioFile(forWriting: outputURL, settings: settings)
+            } else {
+                let settings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatLinearPCM,
+                    AVSampleRateKey: format.sampleRate,
+                    AVNumberOfChannelsKey: format.channelCount,
+                    AVLinearPCMBitDepthKey: 32,
+                    AVLinearPCMIsFloatKey: true,
+                    AVLinearPCMIsNonInterleaved: true
+                ]
+                audioFile = try AVAudioFile(forWriting: outputURL, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            }
             guard audioFile.processingFormat.commonFormat == .pcmFormatFloat32, !audioFile.processingFormat.isInterleaved else {
                 throw ListenFailure.unsupportedFormat
             }
@@ -811,10 +834,10 @@ final class MeetingMixRecorder {
         let output = URL(fileURLWithPath: outputPath)
         let folder = output.deletingLastPathComponent()
         let stamp = Int(Date().timeIntervalSince1970)
-        let systemURL = folder.appendingPathComponent("Meeting_System_\(stamp).m4a")
+        let systemURL = folder.appendingPathComponent("Meeting_System_\(stamp).caf")
         let recorder = ProcessListenRecorder(path: systemURL.path)
         do {
-            try recorder.openGlobal()
+            try recorder.openGlobalPCM()
         } catch {
             throw NSError(domain: "AudioAgent", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: meetingStartMessage(error, chinese: chinese)
@@ -830,7 +853,7 @@ final class MeetingMixRecorder {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return }
         let micURL = folder.appendingPathComponent("Meeting_Mic_\(stamp).caf")
-        let micFile = try AVAudioFile(forWriting: micURL, settings: format.settings)
+        let micFile = try AVAudioFile(forWriting: micURL, settings: format.settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
             self.micLock.lock()
@@ -867,10 +890,13 @@ final class MeetingMixRecorder {
         system?.onComplete = nil
         system?.stop(deliver: true)
 
-        micLock.lock()
-        micEngine?.inputNode.removeTap(onBus: 0)
-        micEngine?.stop()
+        let engine = micEngine
         micEngine = nil
+        DispatchQueue.main.sync {
+            engine?.inputNode.removeTap(onBus: 0)
+            engine?.stop()
+        }
+        micLock.lock()
         micFile = nil
         micLock.unlock()
 
@@ -878,63 +904,93 @@ final class MeetingMixRecorder {
         do {
             if let micURL, FileManager.default.fileExists(atPath: micURL.path) {
                 try mix(systemURL: systemURL, micURL: micURL, outputURL: outputURL)
-                try? FileManager.default.removeItem(at: systemURL)
-                try? FileManager.default.removeItem(at: micURL)
-            } else if systemURL.path != outputURL.path {
-                if FileManager.default.fileExists(atPath: outputURL.path) {
-                    try? FileManager.default.removeItem(at: outputURL)
-                }
-                try FileManager.default.moveItem(at: systemURL, to: outputURL)
+            } else {
+                try encodeToM4A(sourceURL: systemURL, outputURL: outputURL)
             }
+            try? FileManager.default.removeItem(at: systemURL)
+            if let micURL { try? FileManager.default.removeItem(at: micURL) }
             let path = outputURL.path
             DispatchQueue.main.async { self.onFinish?(path) }
         } catch {
-            try? FileManager.default.removeItem(at: systemURL)
-            if let micURL { try? FileManager.default.removeItem(at: micURL) }
-            let message = error.localizedDescription
-            DispatchQueue.main.async { self.onError?(message) }
+            do {
+                try encodeToM4A(sourceURL: systemURL, outputURL: outputURL)
+                try? FileManager.default.removeItem(at: systemURL)
+                if let micURL { try? FileManager.default.removeItem(at: micURL) }
+                let path = outputURL.path
+                DispatchQueue.main.async { self.onFinish?(path) }
+            } catch {
+                try? FileManager.default.removeItem(at: systemURL)
+                if let micURL { try? FileManager.default.removeItem(at: micURL) }
+                let message = error.localizedDescription
+                DispatchQueue.main.async { self.onError?(message) }
+            }
         }
+    }
+
+    private func encodeToM4A(sourceURL: URL, outputURL: URL) throws {
+        let source = try AVAudioFile(forReading: sourceURL)
+        try writeM4A(outputURL: outputURL, render: { output, cursor in
+            while true {
+                let samples = try cursor.pull(4096)
+                if samples.isEmpty { break }
+                try writeSamples(samples, mic: [], to: output)
+            }
+        }, source: source, mic: nil)
     }
 
     private func mix(systemURL: URL, micURL: URL, outputURL: URL) throws {
         let systemFile = try AVAudioFile(forReading: systemURL)
-        let micFile = try AVAudioFile(forReading: micURL)
-        let sampleRate = 48_000.0
-        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 2, interleaved: false) else {
-            throw ListenFailure.text("Unable to create mix format")
-        }
+        let micFile = try? AVAudioFile(forReading: micURL)
+        try writeM4A(outputURL: outputURL, render: { output, cursor in
+            let micCursor = micFile.flatMap { MixCursor(file: $0, target: output.processingFormat) }
+            while true {
+                let systemSamples = try cursor.pull(4096)
+                if systemSamples.isEmpty { break }
+                let micSamples = try micCursor?.pull(systemSamples[0].count) ?? []
+                try writeSamples(systemSamples, mic: micSamples, to: output)
+            }
+        }, source: systemFile, mic: micFile)
+    }
+
+    private func writeM4A(outputURL: URL, render: (AVAudioFile, MixCursor) throws -> Void, source: AVAudioFile, mic: AVAudioFile?) throws {
+        let sampleRate = source.processingFormat.sampleRate > 0 ? source.processingFormat.sampleRate : 48_000
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 2,
             AVEncoderBitRateKey: 128000
         ]
-        let output = try AVAudioFile(forWriting: outputURL, settings: settings)
-        let systemCursor = MixCursor(file: systemFile, target: target)
-        let micCursor = MixCursor(file: micFile, target: target)
-        let block = 4096
-        while true {
-            let systemSamples = try systemCursor.pull(block)
-            if systemSamples.isEmpty { break }
-            let count = systemSamples[0].count
-            let micSamples = try micCursor.pull(count)
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: AVAudioFrameCount(count)),
-                  let channels = buffer.floatChannelData else { break }
-            buffer.frameLength = AVAudioFrameCount(count)
-            let outChannels = Int(output.processingFormat.channelCount)
-            for channel in 0..<outChannels {
-                let systemChannel = systemSamples[min(channel, systemSamples.count - 1)]
-                let micChannel = micSamples.isEmpty ? [] : micSamples[min(channel, micSamples.count - 1)]
-                for frame in 0..<count {
-                    let mic = frame < micChannel.count ? micChannel[frame] : 0
-                    var sample = systemChannel[frame] + mic
-                    if sample > 1 { sample = 1 }
-                    if sample < -1 { sample = -1 }
-                    channels[channel][frame] = sample
-                }
-            }
-            try output.write(from: buffer)
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            try? FileManager.default.removeItem(at: outputURL)
         }
+        let output = try AVAudioFile(forWriting: outputURL, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        guard let cursor = MixCursor(file: source, target: output.processingFormat) else {
+            throw NSError(domain: "AudioAgent", code: 2, userInfo: [NSLocalizedDescriptionKey: "Can't convert the system recording"])
+        }
+        _ = mic
+        try render(output, cursor)
+    }
+
+    private func writeSamples(_ systemSamples: [[Float]], mic: [[Float]], to output: AVAudioFile) throws {
+        guard let count = systemSamples.first?.count, count > 0 else { return }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: AVAudioFrameCount(count)),
+              let channels = buffer.floatChannelData else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        let outChannels = Int(output.processingFormat.channelCount)
+        for channel in 0..<outChannels {
+            let systemChannel = systemSamples[min(channel, systemSamples.count - 1)]
+            let micChannel = mic.isEmpty ? [] : mic[min(channel, mic.count - 1)]
+            let systemCount = systemChannel.count
+            for frame in 0..<count {
+                let system = frame < systemCount ? systemChannel[frame] : 0
+                let voice = frame < micChannel.count ? micChannel[frame] : 0
+                var sample = system + voice
+                if sample > 1 { sample = 1 }
+                if sample < -1 { sample = -1 }
+                channels[channel][frame] = sample
+            }
+        }
+        try output.write(from: buffer)
     }
 }
 
@@ -945,10 +1001,11 @@ private final class MixCursor {
     private let target: AVAudioFormat
     private var pending: [[Float]] = []
 
-    init(file: AVAudioFile, target: AVAudioFormat) {
+    init?(file: AVAudioFile, target: AVAudioFormat) {
+        guard let converter = AVAudioConverter(from: file.processingFormat, to: target) else { return nil }
         self.file = file
         self.target = target
-        self.converter = AVAudioConverter(from: file.processingFormat, to: target)!
+        self.converter = converter
     }
 
     func pull(_ count: Int) throws -> [[Float]] {
@@ -978,14 +1035,14 @@ private final class MixCursor {
         guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return nil }
         try file.read(into: input)
         if input.frameLength == 0 { return nil }
-        let ratio = target.sampleRate / file.processingFormat.sampleRate
-        let capacity = AVAudioFrameCount(Double(input.frameLength) * ratio) + 64
+        let ratio = target.sampleRate / max(file.processingFormat.sampleRate, 1)
+        let capacity = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio)) + 2048
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 64)) else { return nil }
         var fed = false
         var error: NSError?
         converter.convert(to: output, error: &error) { _, status in
             if fed {
-                status.pointee = .noDataNow
+                status.pointee = .endOfStream
                 return nil
             }
             fed = true
