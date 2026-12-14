@@ -204,6 +204,7 @@ class AudioCaptureManager: NSObject, SCStreamOutput, SCStreamDelegate {
     
     var onFinish: ((String) -> Void)?
     var onError: ((String) -> Void)?
+    var onStarted: (() -> Void)?
     
     func startCapture(outputPath: String) {
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, error in
@@ -243,7 +244,12 @@ class AudioCaptureManager: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.stream = SCStream(filter: filter, configuration: config, delegate: self)
                 try self.stream?.addStreamOutput(self, type: .audio, sampleHandlerQueue: DispatchQueue(label: "audio-capture-queue"))
                 self.stream?.startCapture { error in
-                    if let error = error { self.onError?("Capture start error: \(error.localizedDescription)") }
+                    if let error = error {
+                        self.isWriting = false
+                        self.onError?(error.localizedDescription)
+                    } else {
+                        DispatchQueue.main.async { self.onStarted?() }
+                    }
                 }
             } catch {
                 self.onError?("Setup error: \(error.localizedDescription)")
@@ -1580,7 +1586,9 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         if #available(macOS 12.3, *) {
             let manager = AudioCaptureManager()
             manager.onFinish = { [weak self] path in self?.handleRecordingFinished(path: path) }
-            manager.onError = { [weak self] error in DispatchQueue.main.async { self?.showAlert(message: error) } }
+            manager.onError = { [weak self] error in
+                DispatchQueue.main.async { self?.abortFailedRecording(message: error) }
+            }
             self.meetingRecorder = manager
         }
         if #available(macOS 14.2, *) {
@@ -1694,33 +1702,110 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         notifyWebRecordingStarted(mode: "mic")
     }
 
+    func openPrivacySettings(_ anchor: String) {
+        let candidates = [
+            "x-apple.systempreferences:com.apple.preference.security?\(anchor)",
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)"
+        ]
+        for raw in candidates {
+            if let url = URL(string: raw), NSWorkspace.shared.open(url) { return }
+        }
+    }
+
+    func screenCapturePermissionGuidance() -> String {
+        if displayConfig.language == "zh" {
+            return "会议模式需要「录屏与系统音频录音」权限。按应用监听用的是系统音频，和这项不是同一次授权。系统提示「用户拒绝 TCC」时，设置里的开关仍可能显示为打开：这份程序每次重新编译后签名都会变，旧授权对不上当前正在运行的 AudioAgent。请先关掉列表中的 AudioAgent，完全退出应用，再重新打开开关。若有多条，只保留当前这份。"
+        }
+        return "Meeting mode needs Screen & System Audio Recording. Per-app listen uses a different grant. A “user declined TCC” error can appear while the switch still looks on, because each rebuild changes the app signature and the old grant no longer matches this AudioAgent. Turn AudioAgent off, quit the app, then turn it back on. If several entries exist, keep only this copy."
+    }
+
+    func abortFailedRecording(message: String) {
+        let normalized = message.lowercased()
+        let tccDenied = normalized.contains("tcc") || normalized.contains("declined") || normalized.contains("permission")
+        if isRecording {
+            let mode = recordingMode
+            isRecording = false
+            isRecordingPaused = false
+            recordingMode = nil
+            stopBlinking()
+            notifyWebRecordingMode(nil)
+            webView.evaluateJavaScript("if(window.onRecordingStatus) window.onRecordingStatus(false);", completionHandler: nil)
+            if mode == "meeting", #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
+                manager.stopCapture()
+            } else if mode == "standard" {
+                standardRecorder.stop()
+            }
+        }
+        if tccDenied {
+            showAlert(message: screenCapturePermissionGuidance())
+            openPrivacySettings("Privacy_ScreenCapture")
+        } else {
+            showAlert(message: message)
+        }
+    }
+
+    func beginMeetingCapture(path: String, uiMode: String) {
+        guard #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager else { return }
+        manager.onStarted = { [weak self] in
+            guard let self = self, !self.isRecording else { return }
+            self.isRecording = true
+            self.isRecordingPaused = false
+            self.recordingMode = "meeting"
+            self.startBlinking()
+            self.notifyWebRecordingStarted(mode: uiMode)
+        }
+        manager.startCapture(outputPath: path)
+    }
+
     @objc func startMeetingRecording() {
         if #available(macOS 14.2, *), appListenController?.blockIfListening() == true { return }
         if isRecording { return }
         let filename = "Meeting_Record_\(Int(Date().timeIntervalSince1970)).m4a"
         let path = URL(fileURLWithPath: recordDir).appendingPathComponent(filename).path
-        
-        if #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
-            print("Starting Meeting Recording Engine...")
+
+        guard #available(macOS 12.3, *) else {
+            showAlert(message: displayConfig.language == "zh"
+                ? "会议录音需要 macOS 12.3 或更高版本。"
+                : "Meeting recording requires macOS 12.3 or newer.")
+            return
+        }
+
+        let startAfterPermissions = { [weak self] in
+            guard let self = self else { return }
+            if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
+                self.showAlert(message: self.screenCapturePermissionGuidance())
+                self.openPrivacySettings("Privacy_ScreenCapture")
+                return
+            }
             let uiMode: String
             if #available(macOS 15.0, *) {
                 uiMode = "system"
             } else {
                 uiMode = "system_only"
-                let zh = displayConfig.language == "zh"
-                showAlert(message: zh
+                self.showAlert(message: self.displayConfig.language == "zh"
                     ? "当前系统版本会议模式仅录制系统声音；macOS 15 及以上才会同时混入麦克风。"
                     : "On this macOS version meeting mode captures system audio only; microphone mix requires macOS 15 or newer.")
             }
-            isRecording = true
-            recordingMode = "meeting"
-            startBlinking()
-            manager.startCapture(outputPath: path)
-            notifyWebRecordingStarted(mode: uiMode)
+            self.beginMeetingCapture(path: path, uiMode: uiMode)
+        }
+
+        if #available(macOS 15.0, *) {
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if !granted {
+                        let message = self.displayConfig.language == "zh"
+                            ? "会议模式还需要麦克风权限。请到系统设置 → 隐私与安全性 → 麦克风，允许 AudioAgent。"
+                            : "Meeting mode also needs microphone access. Allow AudioAgent in System Settings → Privacy & Security → Microphone."
+                        self.showAlert(message: message)
+                        self.openPrivacySettings("Privacy_Microphone")
+                        return
+                    }
+                    startAfterPermissions()
+                }
+            }
         } else {
-            showAlert(message: displayConfig.language == "zh"
-                ? "会议录音需要 macOS 12.3 或更高版本。"
-                : "Meeting recording requires macOS 12.3 or newer.")
+            startAfterPermissions()
         }
     }
 

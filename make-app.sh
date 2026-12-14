@@ -108,6 +108,11 @@ cat > "$CONTENTS/Info.plist" << 'PLIST'
 </plist>
 PLIST
 
+# 会议模式的 ScreenCaptureKit 按代码签名识别应用。未签名时，隐私设置里的开关
+# 可能仍显示打开，但系统会返回「用户拒绝 TCC」。
+echo "🔏 Ad-hoc 签名..."
+codesign --force --deep --sign - "$APP_DIR"
+
 # 获取应用大小
 APP_SIZE=$(du -sh "$APP_DIR" | cut -f1)
 
