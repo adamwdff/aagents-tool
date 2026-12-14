@@ -854,8 +854,12 @@ final class MeetingMixRecorder {
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+        let hardware = input.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return }
+        engine.connect(input, to: engine.mainMixerNode, format: hardware)
+        engine.mainMixerNode.outputVolume = 0
+        let connected = input.outputFormat(forBus: 0)
+        let format = connected.sampleRate > 0 && connected.channelCount > 0 ? connected : hardware
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             self?.appendMicrophone(buffer)
         }
@@ -902,13 +906,43 @@ final class MeetingMixRecorder {
     private func appendMicrophone(_ buffer: AVAudioPCMBuffer) {
         let frames = Int(buffer.frameLength)
         guard frames > 0 else { return }
-        let channels = Int(buffer.format.channelCount)
         let inRate = buffer.format.sampleRate
-        guard inRate > 0, channels > 0, buffer.format.commonFormat == .pcmFormatFloat32, !buffer.format.isInterleaved, let data = buffer.floatChannelData else { return }
+        guard inRate > 0, buffer.format.commonFormat == .pcmFormatFloat32 else { return }
+        var left = [Float](repeating: 0, count: frames)
+        var right = [Float](repeating: 0, count: frames)
+        guard copyStereo(buffer, left: &left, right: &right) else { return }
         let outRate = systemRate > 0 ? systemRate : inRate
         mixLock.lock()
         defer { mixLock.unlock() }
-        push(data, frames: frames, channels: channels, inRate: inRate, outRate: outRate)
+        left.withUnsafeMutableBufferPointer { leftBuf in
+            right.withUnsafeMutableBufferPointer { rightBuf in
+                guard let leftBase = leftBuf.baseAddress, let rightBase = rightBuf.baseAddress else { return }
+                var channels = [leftBase, rightBase]
+                channels.withUnsafeMutableBufferPointer { raw in
+                    guard let base = raw.baseAddress else { return }
+                    push(base, frames: frames, channels: 2, inRate: inRate, outRate: outRate)
+                }
+            }
+        }
+    }
+
+    private func copyStereo(_ buffer: AVAudioPCMBuffer, left: inout [Float], right: inout [Float]) -> Bool {
+        let frames = Int(buffer.frameLength)
+        let channelCount = Int(buffer.format.channelCount)
+        guard frames > 0, channelCount > 0 else { return false }
+        if !buffer.format.isInterleaved, let data = buffer.floatChannelData {
+            for frame in 0..<frames {
+                left[frame] = data[0][frame]
+                right[frame] = channelCount > 1 ? data[1][frame] : data[0][frame]
+            }
+            return true
+        }
+        guard let samples = buffer.audioBufferList.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self) else { return false }
+        for frame in 0..<frames {
+            left[frame] = samples[frame * channelCount]
+            right[frame] = channelCount > 1 ? samples[frame * channelCount + 1] : left[frame]
+        }
+        return true
     }
 
     private func push(_ data: UnsafePointer<UnsafeMutablePointer<Float>>, frames: Int, channels: Int, inRate: Double, outRate: Double) {
