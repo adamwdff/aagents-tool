@@ -275,6 +275,8 @@ private func currentAudioSources() -> [AudioSourceRow] {
 private final class ProcessListenRecorder {
     let outputURL: URL
     var onComplete: ((String?, String?) -> Void)?
+    var beforeWrite: ((AVAudioPCMBuffer) -> Void)?
+    var captureSampleRate: Double { sourceFormat?.sampleRate ?? 48_000 }
 
     private let ioQueue = DispatchQueue(label: "audioagent.listen.io")
     private let accepting = OSAllocatedUnfairLock(initialState: false)
@@ -513,6 +515,7 @@ private final class ProcessListenRecorder {
 
         let hold = silenceHold.withLock { $0 }
         if !hold {
+            beforeWrite?(buffer)
             do {
                 try file.write(from: buffer)
             } catch {
@@ -822,49 +825,43 @@ final class MeetingMixRecorder {
 
     private let queue = DispatchQueue(label: "audioagent.meeting.mix")
     private var systemRecorder: ProcessListenRecorder?
-    private var systemURL: URL?
     private var micEngine: AVAudioEngine?
-    private var micFile: AVAudioFile?
-    private var micURL: URL?
-    private let micLock = NSLock()
     private var outputURL: URL?
     private var stopped = false
+    private let mixLock = NSLock()
+    private var micRing: [Float] = []
+    private var micRead = 0
+    private var systemRate: Double = 48_000
+    private var micPosition: Double = 0
 
     func start(outputPath: String, includeMicrophone: Bool, chinese: Bool) throws {
         let output = URL(fileURLWithPath: outputPath)
-        let folder = output.deletingLastPathComponent()
-        let stamp = Int(Date().timeIntervalSince1970)
-        let systemURL = folder.appendingPathComponent("Meeting_System_\(stamp).caf")
-        let recorder = ProcessListenRecorder(path: systemURL.path)
+        let recorder = ProcessListenRecorder(path: output.path)
+        recorder.beforeWrite = { [weak self] buffer in
+            self?.mixMicrophone(into: buffer)
+        }
         do {
-            try recorder.openGlobalPCM()
+            try recorder.openGlobal()
         } catch {
             throw NSError(domain: "AudioAgent", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: meetingStartMessage(error, chinese: chinese)
             ])
         }
         self.systemRecorder = recorder
-        self.systemURL = systemURL
         self.outputURL = output
-
+        self.systemRate = recorder.captureSampleRate
         guard includeMicrophone else { return }
+
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return }
-        let micURL = folder.appendingPathComponent("Meeting_Mic_\(stamp).caf")
-        let micFile = try AVAudioFile(forWriting: micURL, settings: format.settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-            guard let self = self else { return }
-            self.micLock.lock()
-            defer { self.micLock.unlock() }
-            try? self.micFile?.write(from: buffer)
+            self?.appendMicrophone(buffer)
         }
         engine.prepare()
         try engine.start()
         self.micEngine = engine
-        self.micFile = micFile
-        self.micURL = micURL
     }
 
     private func meetingStartMessage(_ error: Error, chinese: Bool) -> String {
@@ -888,6 +885,7 @@ final class MeetingMixRecorder {
         let system = systemRecorder
         systemRecorder = nil
         system?.onComplete = nil
+        system?.beforeWrite = nil
         system?.stop(deliver: true)
 
         let engine = micEngine
@@ -896,186 +894,65 @@ final class MeetingMixRecorder {
             engine?.inputNode.removeTap(onBus: 0)
             engine?.stop()
         }
-        micLock.lock()
-        micFile = nil
-        micLock.unlock()
+        guard let outputURL else { return }
+        let path = outputURL.path
+        DispatchQueue.main.async { self.onFinish?(path) }
+    }
 
-        guard let outputURL, let systemURL else { return }
-        do {
-            if let micURL, FileManager.default.fileExists(atPath: micURL.path) {
-                try mix(systemURL: systemURL, micURL: micURL, outputURL: outputURL)
-            } else {
-                try encodeToM4A(sourceURL: systemURL, outputURL: outputURL)
-            }
-            try? FileManager.default.removeItem(at: systemURL)
-            if let micURL { try? FileManager.default.removeItem(at: micURL) }
-            let path = outputURL.path
-            DispatchQueue.main.async { self.onFinish?(path) }
-        } catch {
-            do {
-                try encodeToM4A(sourceURL: systemURL, outputURL: outputURL)
-                try? FileManager.default.removeItem(at: systemURL)
-                if let micURL { try? FileManager.default.removeItem(at: micURL) }
-                let path = outputURL.path
-                DispatchQueue.main.async { self.onFinish?(path) }
-            } catch {
-                try? FileManager.default.removeItem(at: systemURL)
-                if let micURL { try? FileManager.default.removeItem(at: micURL) }
-                let message = error.localizedDescription
-                DispatchQueue.main.async { self.onError?(message) }
-            }
+    private func appendMicrophone(_ buffer: AVAudioPCMBuffer) {
+        let frames = Int(buffer.frameLength)
+        guard frames > 0 else { return }
+        let channels = Int(buffer.format.channelCount)
+        let inRate = buffer.format.sampleRate
+        guard inRate > 0, channels > 0, buffer.format.commonFormat == .pcmFormatFloat32, !buffer.format.isInterleaved, let data = buffer.floatChannelData else { return }
+        let outRate = systemRate > 0 ? systemRate : inRate
+        mixLock.lock()
+        defer { mixLock.unlock() }
+        push(data, frames: frames, channels: channels, inRate: inRate, outRate: outRate)
+    }
+
+    private func push(_ data: UnsafePointer<UnsafeMutablePointer<Float>>, frames: Int, channels: Int, inRate: Double, outRate: Double) {
+        let ratio = inRate / outRate
+        var position = micPosition
+        while position < Double(frames) {
+            let index = Int(position)
+            let next = min(index + 1, frames - 1)
+            let frac = Float(position - Double(index))
+            let left = data[0][index] * (1 - frac) + data[0][next] * frac
+            let rightSource = channels > 1 ? 1 : 0
+            let right = data[rightSource][index] * (1 - frac) + data[rightSource][next] * frac
+            micRing.append(left)
+            micRing.append(right)
+            position += ratio
+        }
+        micPosition = position - Double(frames)
+        if micRead > 48_000 * 2 {
+            micRing.removeFirst(micRead)
+            micRead = 0
         }
     }
 
-    private func encodeToM4A(sourceURL: URL, outputURL: URL) throws {
-        let source = try AVAudioFile(forReading: sourceURL)
-        try writeM4A(outputURL: outputURL, render: { output, cursor in
-            while true {
-                let samples = try cursor.pull(4096)
-                if samples.isEmpty { break }
-                try writeSamples(samples, mic: [], to: output)
-            }
-        }, source: source, mic: nil)
-    }
-
-    private func mix(systemURL: URL, micURL: URL, outputURL: URL) throws {
-        let systemFile = try AVAudioFile(forReading: systemURL)
-        let micFile = try? AVAudioFile(forReading: micURL)
-        try writeM4A(outputURL: outputURL, render: { output, cursor in
-            let micCursor = micFile.flatMap { MixCursor(file: $0, target: output.processingFormat) }
-            while true {
-                let systemSamples = try cursor.pull(4096)
-                if systemSamples.isEmpty { break }
-                let micSamples = try micCursor?.pull(systemSamples[0].count) ?? []
-                try writeSamples(systemSamples, mic: micSamples, to: output)
-            }
-        }, source: systemFile, mic: micFile)
-    }
-
-    private func writeM4A(outputURL: URL, render: (AVAudioFile, MixCursor) throws -> Void, source: AVAudioFile, mic: AVAudioFile?) throws {
-        let sampleRate = source.processingFormat.sampleRate > 0 ? source.processingFormat.sampleRate : 48_000
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: sampleRate,
-            AVNumberOfChannelsKey: 2,
-            AVEncoderBitRateKey: 128000
-        ]
-        if FileManager.default.fileExists(atPath: outputURL.path) {
-            try? FileManager.default.removeItem(at: outputURL)
-        }
-        let output = try AVAudioFile(forWriting: outputURL, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        guard let cursor = MixCursor(file: source, target: output.processingFormat) else {
-            throw NSError(domain: "AudioAgent", code: 2, userInfo: [NSLocalizedDescriptionKey: "Can't convert the system recording"])
-        }
-        _ = mic
-        try render(output, cursor)
-    }
-
-    private func writeSamples(_ systemSamples: [[Float]], mic: [[Float]], to output: AVAudioFile) throws {
-        guard let count = systemSamples.first?.count, count > 0 else { return }
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: AVAudioFrameCount(count)),
-              let channels = buffer.floatChannelData else { return }
-        buffer.frameLength = AVAudioFrameCount(count)
-        let outChannels = Int(output.processingFormat.channelCount)
-        for channel in 0..<outChannels {
-            let systemChannel = systemSamples[min(channel, systemSamples.count - 1)]
-            let micChannel = mic.isEmpty ? [] : mic[min(channel, mic.count - 1)]
-            let systemCount = systemChannel.count
-            for frame in 0..<count {
-                let system = frame < systemCount ? systemChannel[frame] : 0
-                let voice = frame < micChannel.count ? micChannel[frame] : 0
-                var sample = system + voice
+    private func mixMicrophone(into buffer: AVAudioPCMBuffer) {
+        guard let channels = buffer.floatChannelData else { return }
+        let frames = Int(buffer.frameLength)
+        let outChannels = Int(buffer.format.channelCount)
+        guard frames > 0, outChannels > 0 else { return }
+        mixLock.lock()
+        defer { mixLock.unlock() }
+        let available = max(0, (micRing.count - micRead) / 2)
+        let count = min(frames, available)
+        for frame in 0..<count {
+            let left = micRing[micRead + frame * 2]
+            let right = micRing[micRead + frame * 2 + 1]
+            channels[0][frame] += left
+            if outChannels > 1 { channels[1][frame] += right }
+            for channel in 0..<outChannels {
+                var sample = channels[channel][frame]
                 if sample > 1 { sample = 1 }
                 if sample < -1 { sample = -1 }
                 channels[channel][frame] = sample
             }
         }
-        try output.write(from: buffer)
-    }
-}
-
-@available(macOS 14.2, *)
-private final class MixCursor {
-    private let file: AVAudioFile
-    private let converter: AVAudioConverter
-    private let target: AVAudioFormat
-    private var pending: [[Float]] = []
-
-    init?(file: AVAudioFile, target: AVAudioFormat) {
-        guard let converter = AVAudioConverter(from: file.processingFormat, to: target) else { return nil }
-        self.file = file
-        self.target = target
-        self.converter = converter
-    }
-
-    func pull(_ count: Int) throws -> [[Float]] {
-        guard count > 0 else { return [] }
-        while (pending.first?.count ?? 0) < count {
-            guard let more = try convertMore() else { break }
-            if pending.isEmpty {
-                pending = more
-            } else {
-                for index in pending.indices where index < more.count {
-                    pending[index].append(contentsOf: more[index])
-                }
-            }
-        }
-        guard let available = pending.first?.count, available > 0 else { return [] }
-        let take = min(count, available)
-        var chunk: [[Float]] = []
-        for index in pending.indices {
-            chunk.append(Array(pending[index].prefix(take)))
-            pending[index].removeFirst(take)
-        }
-        return chunk
-    }
-
-    private var reachedEnd = false
-
-    private func convertMore() throws -> [[Float]]? {
-        if reachedEnd { return nil }
-        let frames: AVAudioFrameCount = 4096
-        guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return nil }
-        try file.read(into: input)
-        if input.frameLength == 0 {
-            reachedEnd = true
-            return nil
-        }
-        if formatsMatch {
-            return copyFloats(from: input)
-        }
-        let ratio = target.sampleRate / max(file.processingFormat.sampleRate, 1)
-        let capacity = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio)) + 2048
-        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 64)) else { return nil }
-        var fed = false
-        var error: NSError?
-        converter.convert(to: output, error: &error) { _, status in
-            if fed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            fed = true
-            status.pointee = .haveData
-            return input
-        }
-        if let error { throw error }
-        return copyFloats(from: output)
-    }
-
-    private var formatsMatch: Bool {
-        let source = file.processingFormat
-        return source.sampleRate == target.sampleRate
-            && source.channelCount == target.channelCount
-            && source.commonFormat == .pcmFormatFloat32
-            && !source.isInterleaved
-    }
-
-    private func copyFloats(from buffer: AVAudioPCMBuffer) -> [[Float]]? {
-        guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { return nil }
-        var samples: [[Float]] = []
-        for channel in 0..<Int(buffer.format.channelCount) {
-            samples.append(Array(UnsafeBufferPointer(start: channels[channel], count: Int(buffer.frameLength))))
-        }
-        return samples
+        micRead += count * 2
     }
 }
