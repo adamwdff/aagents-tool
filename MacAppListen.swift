@@ -854,9 +854,12 @@ final class MeetingMixRecorder {
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        if (try? input.setVoiceProcessingEnabled(true)) == true {
+        do {
+            try input.setVoiceProcessingEnabled(true)
             input.isVoiceProcessingAGCEnabled = true
             input.isVoiceProcessingBypassed = false
+        } catch {
+            print("[meeting] voice processing unavailable: \(error.localizedDescription)")
         }
         let hardware = input.inputFormat(forBus: 0)
         guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return }
