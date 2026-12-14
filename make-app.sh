@@ -51,8 +51,13 @@ if [ -f "./build/AppIcon.icns" ]; then
     echo "🎨 图标已添加"
 fi
 
-# 编译 Swift 应用
+# 编译 Swift 应用（多文件合并为单文件，避免 shebang / 多入口编译失败）
 echo "🔨 编译 Swift 应用..."
+SWIFT_SRC="$(mktemp /tmp/audioagent-build-XXXX.swift)"
+{
+    cat MacAppListen.swift
+    tail -n +2 M4BToolApp.swift
+} > "$SWIFT_SRC"
 swiftc -o "$MACOS/$APP_NAME" \
         -O \
         -target x86_64-apple-macosx13.0 \
@@ -66,9 +71,11 @@ swiftc -o "$MACOS/$APP_NAME" \
         -framework QuickLook \
         -framework CoreAudio \
         -framework AudioToolbox \
-        M4BToolApp.swift MacAppListen.swift
+        "$SWIFT_SRC"
+SWIFT_EXIT=$?
+rm -f "$SWIFT_SRC"
 
-if [ $? -ne 0 ]; then
+if [ $SWIFT_EXIT -ne 0 ]; then
     echo "❌ Swift 编译失败！"
     exit 1
 fi

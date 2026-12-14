@@ -1519,6 +1519,9 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         contentController.add(self, name: "openDirectory")
         contentController.add(self, name: "previewFile")
         contentController.add(self, name: "startRecording")
+        if #available(macOS 12.3, *) {
+            contentController.add(self, name: "startMeetingRecording")
+        }
         contentController.add(self, name: "stopRecording")
         contentController.add(self, name: "pauseRecording")
         contentController.add(self, name: "importFiles")
@@ -1596,11 +1599,28 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         button.title = active ? "🎧" : "🎙️"
     }
 
+    func notifyWebRecordingMode(_ mode: String?) {
+        let script: String
+        if let mode = mode {
+            let escaped = mode.replacingOccurrences(of: "'", with: "\\'")
+            script = "if(window.onRecordingMode){window.onRecordingMode('\(escaped)');}"
+        } else {
+            script = "if(window.onRecordingMode){window.onRecordingMode(null);}"
+        }
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    func notifyWebRecordingStarted(mode: String) {
+        notifyWebRecordingMode(mode)
+        webView.evaluateJavaScript("if(window.onRecordingStatus) window.onRecordingStatus(true);", completionHandler: nil)
+    }
+
     func handleRecordingFinished(path: String) {
         DispatchQueue.main.async {
             self.isRecording = false
             self.recordingMode = nil
             self.stopBlinking()
+            self.notifyWebRecordingMode(nil)
             self.webView.evaluateJavaScript("if(window.onRecordingStatus) window.onRecordingStatus(false, '\(path.replacingOccurrences(of: "'", with: "\\'"))');", completionHandler: nil)
             self.window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -1625,10 +1645,12 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         startStandard.keyEquivalentModifierMask = .control
         menu.addItem(startStandard)
         
-        // Meeting Recording (Disabled)
-        let startMeeting = NSMenuItem(title: "Record Online Meeting (System Audio) - Disabled", action: #selector(startMeetingRecording), keyEquivalent: "")
-        startMeeting.isEnabled = false
-        menu.addItem(startMeeting)
+        if #available(macOS 12.3, *) {
+            let meetingTitle = displayConfig.language == "zh" ? "会议录音（系统 + 麦克风）" : "Meeting (System + Mic)"
+            let startMeeting = NSMenuItem(title: meetingTitle, action: #selector(startMeetingRecording), keyEquivalent: "m")
+            startMeeting.keyEquivalentModifierMask = .control
+            menu.addItem(startMeeting)
+        }
         
         let pauseItem = NSMenuItem(title: "Pause / Resume Recording (^P)", action: #selector(togglePauseRecordingAction), keyEquivalent: "p")
         pauseItem.keyEquivalentModifierMask = .control
@@ -1669,7 +1691,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         recordingMode = "standard"
         startBlinking()
         standardRecorder.start(outputPath: path)
-        webView.evaluateJavaScript("if(window.onRecordingStatus) window.onRecordingStatus(true);", completionHandler: nil)
+        notifyWebRecordingStarted(mode: "mic")
     }
 
     @objc func startMeetingRecording() {
@@ -1680,13 +1702,25 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         
         if #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
             print("Starting Meeting Recording Engine...")
+            let uiMode: String
+            if #available(macOS 15.0, *) {
+                uiMode = "system"
+            } else {
+                uiMode = "system_only"
+                let zh = displayConfig.language == "zh"
+                showAlert(message: zh
+                    ? "当前系统版本会议模式仅录制系统声音；macOS 15 及以上才会同时混入麦克风。"
+                    : "On this macOS version meeting mode captures system audio only; microphone mix requires macOS 15 or newer.")
+            }
             isRecording = true
             recordingMode = "meeting"
             startBlinking()
             manager.startCapture(outputPath: path)
-            webView.evaluateJavaScript("if(window.onRecordingStatus) window.onRecordingStatus(true);", completionHandler: nil)
+            notifyWebRecordingStarted(mode: uiMode)
         } else {
-            showAlert(message: "Meeting recording requires macOS 12.3 or newer.")
+            showAlert(message: displayConfig.language == "zh"
+                ? "会议录音需要 macOS 12.3 或更高版本。"
+                : "Meeting recording requires macOS 12.3 or newer.")
         }
     }
 
@@ -1805,6 +1839,7 @@ extension AppDelegate: WKScriptMessageHandler {
         else if m.name == "openDirectory", let b = m.body as? [String: Any], let p = b["path"] as? String { openInFinder(path: p) }
         else if m.name == "previewFile", let b = m.body as? [String: Any], let p = b["path"] as? String { previewFile(path: p) }
         else if m.name == "startRecording" { startStandardRecording() }
+        else if m.name == "startMeetingRecording" { startMeetingRecording() }
         else if m.name == "stopRecording" { stopRecordingAction() }
         else if m.name == "pauseRecording" { togglePauseRecordingAction() }
         else if m.name == "startSystemRecording" || m.name == "watchAudioSources" {

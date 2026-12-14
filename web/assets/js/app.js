@@ -1330,7 +1330,8 @@ function updateRecordingUI() {
 
     // 暂停与导入共用同一个位置：录音中显示暂停，空闲时显示导入，按钮组高度恒定
     if (pauseButton) {
-        pauseButton.classList.toggle('hidden', !state.isRecording);
+        const pauseSupported = state.isRecording && state.recordMode !== 'meeting';
+        pauseButton.classList.toggle('hidden', !pauseSupported);
         setText(pauseButton, state.isRecordingPaused ? i18n.t('btn.resume') : i18n.t('btn.pause'));
         pauseButton.title = state.isRecordingPaused ? i18n.t('btn.resume.title') : i18n.t('btn.pause.title');
         pauseButton.disabled = state.isRecordingStopping;
