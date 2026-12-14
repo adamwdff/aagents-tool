@@ -60,7 +60,7 @@ SWIFT_SRC="$(mktemp /tmp/audioagent-build-XXXX.swift)"
 } > "$SWIFT_SRC"
 swiftc -o "$MACOS/$APP_NAME" \
         -O \
-        -target x86_64-apple-macosx13.0 \
+        -target "$(uname -m)-apple-macosx13.0" \
         -framework Cocoa \
         -framework WebKit \
         -framework AVFoundation \
