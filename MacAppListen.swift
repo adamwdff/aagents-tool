@@ -840,39 +840,83 @@ final class MeetingMixRecorder {
         recorder.beforeWrite = { [weak self] buffer in
             self?.mixMicrophone(into: buffer)
         }
+        self.outputURL = output
+        if includeMicrophone {
+            try startMicrophone(chinese: chinese)
+        }
         do {
             try recorder.openGlobal()
         } catch {
+            stopMicrophone()
             throw NSError(domain: "AudioAgent", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: meetingStartMessage(error, chinese: chinese)
             ])
         }
         self.systemRecorder = recorder
-        self.outputURL = output
         self.systemRate = recorder.captureSampleRate
-        guard includeMicrophone else { return }
+    }
 
+    private func startMicrophone(chinese: Bool) throws {
+        if openMicEngine(voiceProcessing: true) { return }
+        if openMicEngine(voiceProcessing: false) { return }
+        let message = chinese
+            ? "无法打开麦克风。语音增强初始化失败（-10875），请完全退出 AudioAgent 后再试。"
+            : "Can't open the microphone. Voice processing failed to initialize (-10875). Quit AudioAgent completely and try again."
+        throw NSError(domain: "AudioAgent", code: 3, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    private func openMicEngine(voiceProcessing: Bool) -> Bool {
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        do {
-            try input.setVoiceProcessingEnabled(true)
-            input.isVoiceProcessingAGCEnabled = true
-            input.isVoiceProcessingBypassed = false
-        } catch {
-            print("[meeting] voice processing unavailable: \(error.localizedDescription)")
+        if voiceProcessing {
+            do {
+                try input.setVoiceProcessingEnabled(true)
+            } catch {
+                print("[meeting] setVoiceProcessingEnabled: \(error.localizedDescription)")
+                return false
+            }
         }
-        let hardware = input.inputFormat(forBus: 0)
-        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return }
-        engine.connect(input, to: engine.mainMixerNode, format: hardware)
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            engine.stop()
+            try? input.setVoiceProcessingEnabled(false)
+            return false
+        }
+        engine.connect(input, to: engine.mainMixerNode, format: format)
         engine.mainMixerNode.outputVolume = 0
-        let connected = input.outputFormat(forBus: 0)
-        let format = connected.sampleRate > 0 && connected.channelCount > 0 ? connected : hardware
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             self?.appendMicrophone(buffer)
         }
-        engine.prepare()
-        try engine.start()
-        self.micEngine = engine
+        do {
+            engine.prepare()
+            try engine.start()
+        } catch {
+            print("[meeting] engine.start vp=\(voiceProcessing): \(error.localizedDescription)")
+            releaseMicEngine(engine)
+            return false
+        }
+        if voiceProcessing {
+            input.isVoiceProcessingAGCEnabled = true
+        }
+        micEngine = engine
+        return true
+    }
+
+    private func releaseMicEngine(_ engine: AVAudioEngine) {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        try? engine.inputNode.setVoiceProcessingEnabled(false)
+    }
+
+    private func stopMicrophone() {
+        guard let engine = micEngine else { return }
+        micEngine = nil
+        let work = { self.releaseMicEngine(engine) }
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.sync(execute: work)
+        }
     }
 
     private func meetingStartMessage(_ error: Error, chinese: Bool) -> String {
@@ -899,12 +943,7 @@ final class MeetingMixRecorder {
         system?.beforeWrite = nil
         system?.stop(deliver: true)
 
-        let engine = micEngine
-        micEngine = nil
-        DispatchQueue.main.sync {
-            engine?.inputNode.removeTap(onBus: 0)
-            engine?.stop()
-        }
+        stopMicrophone()
         guard let outputURL else { return }
         let path = outputURL.path
         DispatchQueue.main.async { self.onFinish?(path) }
@@ -983,10 +1022,10 @@ final class MeetingMixRecorder {
         let available = max(0, (micRing.count - micRead) / 2)
         let count = min(frames, available)
         for frame in 0..<count {
-            let left = micRing[micRead + frame * 2]
-            let right = micRing[micRead + frame * 2 + 1]
-            channels[0][frame] += left
-            if outChannels > 1 { channels[1][frame] += right }
+            let voice = (micRing[micRead + frame * 2] + micRing[micRead + frame * 2 + 1]) * 0.5
+            for channel in 0..<outChannels {
+                channels[channel][frame] += voice
+            }
             for channel in 0..<outChannels {
                 var sample = channels[channel][frame]
                 if sample > 1 { sample = 1 }

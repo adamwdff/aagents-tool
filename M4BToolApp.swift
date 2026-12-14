@@ -151,10 +151,99 @@ func reportMacOSMCPDebug(_ hypothesisId: String, location: String, message: Stri
 // --- 1. 标准录音引擎 (仅麦克风 - 使用 AVAudioRecorder) ---
 class SimpleAudioRecorder: NSObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
+    private var engine: AVAudioEngine?
+    private var file: AVAudioFile?
+    private var paused = false
+    private let writeLock = NSLock()
+    private var activePath: String?
     var onFinish: ((String) -> Void)?
     var onError: ((String) -> Void)?
     
     func start(outputPath: String) {
+        paused = false
+        activePath = outputPath
+        if startVoiceProcessed(outputPath: outputPath) {
+            print("标准录音启动（语音增强）: \(outputPath)")
+            return
+        }
+        startLegacy(outputPath: outputPath)
+    }
+
+    private func startVoiceProcessed(outputPath: String) -> Bool {
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        do {
+            try input.setVoiceProcessingEnabled(true)
+        } catch {
+            print("[mic] voice processing unavailable: \(error.localizedDescription)")
+            return false
+        }
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            engine.stop()
+            try? input.setVoiceProcessingEnabled(false)
+            return false
+        }
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: format.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64000
+        ]
+        do {
+            let file = try AVAudioFile(forWriting: URL(fileURLWithPath: outputPath), settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            engine.connect(input, to: engine.mainMixerNode, format: format)
+            engine.mainMixerNode.outputVolume = 0
+            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+                self?.writeCentered(buffer, to: file)
+            }
+            engine.prepare()
+            try engine.start()
+            input.isVoiceProcessingAGCEnabled = true
+            self.engine = engine
+            self.file = file
+            return true
+        } catch {
+            input.removeTap(onBus: 0)
+            engine.stop()
+            try? input.setVoiceProcessingEnabled(false)
+            print("[mic] voice engine failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func writeCentered(_ buffer: AVAudioPCMBuffer, to file: AVAudioFile) {
+        writeLock.lock()
+        let skip = paused
+        writeLock.unlock()
+        guard !skip, buffer.frameLength > 0, buffer.format.commonFormat == .pcmFormatFloat32 else { return }
+        guard let mono = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: buffer.frameLength),
+              let destination = mono.floatChannelData else { return }
+        mono.frameLength = buffer.frameLength
+        let frames = Int(buffer.frameLength)
+        let channels = Int(buffer.format.channelCount)
+        if !buffer.format.isInterleaved, let data = buffer.floatChannelData {
+            for frame in 0..<frames {
+                var sum: Float = 0
+                let count = max(1, channels)
+                for channel in 0..<count { sum += data[channel][frame] }
+                destination[0][frame] = sum / Float(count)
+            }
+        } else if let samples = buffer.audioBufferList.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self), channels > 0 {
+            for frame in 0..<frames {
+                var sum: Float = 0
+                for channel in 0..<channels { sum += samples[frame * channels + channel] }
+                destination[0][frame] = sum / Float(channels)
+            }
+        } else {
+            return
+        }
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        if !paused { try? file.write(from: mono) }
+    }
+
+    private func startLegacy(outputPath: String) {
         let url = URL(fileURLWithPath: outputPath)
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
@@ -173,14 +262,33 @@ class SimpleAudioRecorder: NSObject, AVAudioRecorderDelegate {
     }
     
     func pause() {
+        writeLock.lock()
+        paused = true
+        writeLock.unlock()
         recorder?.pause()
     }
 
     func resume() {
+        writeLock.lock()
+        paused = false
+        writeLock.unlock()
         recorder?.record()
     }
 
     func stop() {
+        if engine != nil {
+            let engine = self.engine
+            let path = activePath
+            self.engine = nil
+            writeLock.lock()
+            file = nil
+            writeLock.unlock()
+            engine?.inputNode.removeTap(onBus: 0)
+            engine?.stop()
+            try? engine?.inputNode.setVoiceProcessingEnabled(false)
+            if let path { onFinish?(path) }
+            return
+        }
         recorder?.stop()
     }
 
