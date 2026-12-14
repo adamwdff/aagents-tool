@@ -729,7 +729,7 @@ final class AppListenController {
                 }
                 continue
             }
-            if session.silencePaused || now - session.lastAudibleAt < 60_000 { continue }
+            if session.silencePaused || now - session.lastAudibleAt < 10_000 { continue }
             session.silencePaused = true
             session.silencePausedAt = now
             session.recorder.setSilenceHold(true)

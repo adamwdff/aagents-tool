@@ -13,7 +13,7 @@ namespace AudioAgentWin
         private List<AudioSource> _latestSources = new();
 
         private const double SilenceThreshold = 0.02;
-        private const long SilenceLimitMs = 60_000;
+        private const long SilenceLimitMs = 10_000;
 
         private sealed class AppListen
         {
