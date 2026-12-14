@@ -713,7 +713,7 @@ select {
 .list-head,
 .record-row {
     display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) 84px 120px 156px;
+    grid-template-columns: 34px minmax(0, 1fr) 72px minmax(108px, 140px) max-content;
     align-items: center;
     gap: 12px;
     padding: 0 16px;
@@ -880,11 +880,19 @@ select {
 
 /* row actions stay quiet until hover; the analyze CTA is the exception */
 
-.row-actions {
+.record-row .row-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    flex-wrap: nowrap;
     gap: 6px;
+    white-space: nowrap;
+}
+
+.record-row .row-actions .mini-btn,
+.record-row .row-menu-wrap,
+.record-row .row-menu-trigger {
+    flex-shrink: 0;
 }
 
 .row-actions .mini-btn {
@@ -1105,11 +1113,12 @@ select {
     text-align: left;
 }
 
-.row-actions {
+.setting-row > .row-actions {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
 }
 
 .setting-select,
