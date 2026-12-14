@@ -1030,11 +1030,20 @@ private final class MixCursor {
         return chunk
     }
 
+    private var reachedEnd = false
+
     private func convertMore() throws -> [[Float]]? {
+        if reachedEnd { return nil }
         let frames: AVAudioFrameCount = 4096
         guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return nil }
         try file.read(into: input)
-        if input.frameLength == 0 { return nil }
+        if input.frameLength == 0 {
+            reachedEnd = true
+            return nil
+        }
+        if formatsMatch {
+            return copyFloats(from: input)
+        }
         let ratio = target.sampleRate / max(file.processingFormat.sampleRate, 1)
         let capacity = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio)) + 2048
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 64)) else { return nil }
@@ -1042,7 +1051,7 @@ private final class MixCursor {
         var error: NSError?
         converter.convert(to: output, error: &error) { _, status in
             if fed {
-                status.pointee = .endOfStream
+                status.pointee = .noDataNow
                 return nil
             }
             fed = true
@@ -1050,10 +1059,22 @@ private final class MixCursor {
             return input
         }
         if let error { throw error }
-        guard output.frameLength > 0, let channels = output.floatChannelData else { return nil }
+        return copyFloats(from: output)
+    }
+
+    private var formatsMatch: Bool {
+        let source = file.processingFormat
+        return source.sampleRate == target.sampleRate
+            && source.channelCount == target.channelCount
+            && source.commonFormat == .pcmFormatFloat32
+            && !source.isInterleaved
+    }
+
+    private func copyFloats(from buffer: AVAudioPCMBuffer) -> [[Float]]? {
+        guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { return nil }
         var samples: [[Float]] = []
-        for channel in 0..<Int(output.format.channelCount) {
-            samples.append(Array(UnsafeBufferPointer(start: channels[channel], count: Int(output.frameLength))))
+        for channel in 0..<Int(buffer.format.channelCount) {
+            samples.append(Array(UnsafeBufferPointer(start: channels[channel], count: Int(buffer.frameLength))))
         }
         return samples
     }
