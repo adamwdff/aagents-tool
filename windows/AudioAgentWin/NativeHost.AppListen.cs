@@ -12,12 +12,25 @@ namespace AudioAgentWin
         private bool _sourcePollBusy;
         private List<AudioSource> _latestSources = new();
 
+        private const double SilenceThreshold = 0.02;
+        private const long SilenceLimitMs = 60_000;
+
         private sealed class AppListen
         {
             public MeetingRecorder Recorder;
             public string Name;
             public long StartedAt;
+            public long LastAudibleAt;
+            public long SilencePausedAt;
+            public long SilenceHeldMs;
+            public bool SilencePaused;
             public bool Stopping;
+
+            public long RecordedMs(long now)
+            {
+                if (SilencePaused) return Math.Max(0, SilencePausedAt - StartedAt - SilenceHeldMs);
+                return Math.Max(0, now - StartedAt - SilenceHeldMs);
+            }
         }
 
         private bool BlockedByAppListen()
@@ -69,11 +82,13 @@ namespace AudioAgentWin
                 var path = Path.Combine(recordDir, $"{SafeFileToken(name)}_{pid}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.m4a");
 
                 var recorder = new MeetingRecorder();
+                var startedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var listen = new AppListen
                 {
                     Recorder = recorder,
                     Name = name,
-                    StartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    StartedAt = startedAt,
+                    LastAudibleAt = startedAt
                 };
                 recorder.Finished += finalPath => FinishAppListen(pid, finalPath, null);
                 recorder.Failed += message => FinishAppListen(pid, null, message);
@@ -174,6 +189,7 @@ namespace AudioAgentWin
                 {
                     _sourcePollBusy = false;
                     if (!_watchSources && _listens.Count == 0) return;
+                    ApplySilenceGate(sources);
                     PublishSources(sources);
                 });
             });
@@ -200,9 +216,41 @@ namespace AudioAgentWin
             RunJs($"if(window.onAudioSources){{window.onAudioSources({json});}}");
         }
 
+        private void ApplySilenceGate(List<AudioSource> sources)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            foreach (var pair in _listens)
+            {
+                var listen = pair.Value;
+                if (listen.Stopping) continue;
+                var peak = 0.0;
+                var source = sources?.Find(item => item.Pid == pair.Key);
+                if (source != null) peak = source.Peak;
+                if (peak > SilenceThreshold)
+                {
+                    listen.LastAudibleAt = now;
+                    if (!listen.SilencePaused) continue;
+                    listen.SilenceHeldMs += now - listen.SilencePausedAt;
+                    listen.SilencePaused = false;
+                    try { listen.Recorder.Resume(); }
+                    catch (Exception ex) { Logger.Log($"[listen] resume failed pid={pair.Key}: {ex.Message}"); }
+                    Logger.Log($"[listen] resume on sound pid={pair.Key}");
+                    continue;
+                }
+
+                if (listen.SilencePaused || now - listen.LastAudibleAt < SilenceLimitMs) continue;
+                listen.SilencePaused = true;
+                listen.SilencePausedAt = now;
+                try { listen.Recorder.Pause(); }
+                catch (Exception ex) { Logger.Log($"[listen] auto-pause failed pid={pair.Key}: {ex.Message}"); }
+                Logger.Log($"[listen] auto-pause after silence pid={pair.Key}");
+            }
+        }
+
         private Dictionary<string, object> SourcePayload(int pid, string name, string title, double peak)
         {
             _listens.TryGetValue(pid, out var listen);
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             return new Dictionary<string, object>
             {
                 ["pid"] = pid,
@@ -211,6 +259,8 @@ namespace AudioAgentWin
                 ["peak"] = Math.Round(Math.Max(0, peak), 4),
                 ["listening"] = listen != null,
                 ["stopping"] = listen?.Stopping == true,
+                ["silencePaused"] = listen?.SilencePaused == true,
+                ["recordedMs"] = listen?.RecordedMs(now) ?? 0L,
                 ["startedAt"] = listen?.StartedAt ?? 0L
             };
         }

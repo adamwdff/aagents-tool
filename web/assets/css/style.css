@@ -1348,6 +1348,11 @@ select {
     color: var(--rec);
 }
 
+.listen-badge.is-paused {
+    background: var(--warn-soft);
+    color: var(--warn);
+}
+
 .listen-meter {
     display: flex;
     align-items: flex-end;

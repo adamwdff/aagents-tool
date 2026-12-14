@@ -2237,20 +2237,34 @@ function paintListenRow(row, source) {
     const button = row.querySelector('button');
     const playing = Number(source.peak) > 0.02;
     if (badge) {
-        badge.classList.toggle('is-live', Boolean(source.listening));
+        badge.classList.toggle('is-live', Boolean(source.listening) && !source.silencePaused);
+        badge.classList.toggle('is-paused', Boolean(source.silencePaused));
         badge.textContent = source.stopping
             ? i18n.t('listen.saving')
-            : (source.listening
-                ? i18n.t('listen.listening')
-                : (playing ? i18n.t('listen.not_recording') : i18n.t('listen.idle')));
+            : (source.silencePaused
+                ? i18n.t('listen.auto_paused')
+                : (source.listening
+                    ? i18n.t('listen.listening')
+                    : (playing ? i18n.t('listen.not_recording') : i18n.t('listen.idle'))));
     }
     if (time) {
-        if (source.listening && source.startedAt) {
-            time.dataset.started = String(source.startedAt);
+        if (source.listening && (source.startedAt || source.silencePaused)) {
             time.classList.remove('is-empty');
-            time.textContent = formatSeconds(Math.floor((Date.now() - source.startedAt) / 1000));
+            const recorded = Number(source.recordedMs);
+            if (source.silencePaused && Number.isFinite(recorded)) {
+                delete time.dataset.started;
+                const frozen = Math.floor(recorded / 1000);
+                time.dataset.frozen = String(frozen);
+                time.textContent = formatSeconds(frozen);
+            } else {
+                delete time.dataset.frozen;
+                const origin = Number.isFinite(recorded) ? Date.now() - recorded : Number(source.startedAt);
+                time.dataset.started = String(origin);
+                time.textContent = formatSeconds(Math.floor((Date.now() - origin) / 1000));
+            }
         } else {
             delete time.dataset.started;
+            delete time.dataset.frozen;
             time.classList.add('is-empty');
             time.textContent = '—';
         }
@@ -2281,14 +2295,17 @@ function paintListenMeter(row, pid) {
 }
 
 function longestListenClock() {
-    let oldest = 0;
+    let best = 0;
     (state.audioSources || []).forEach((source) => {
-        if (source.listening && source.startedAt && (oldest === 0 || source.startedAt < oldest)) {
-            oldest = source.startedAt;
-        }
+        if (!source.listening) return;
+        const recorded = Number(source.recordedMs);
+        const ms = Number.isFinite(recorded)
+            ? recorded
+            : (source.startedAt ? Date.now() - source.startedAt : 0);
+        if (ms > best) best = ms;
     });
-    if (!oldest) return '';
-    return formatSeconds(Math.floor((Date.now() - oldest) / 1000));
+    if (!best) return '';
+    return formatSeconds(Math.floor(best / 1000));
 }
 
 function tickListenClock() {

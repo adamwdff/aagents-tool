@@ -278,6 +278,7 @@ private final class ProcessListenRecorder {
 
     private let ioQueue = DispatchQueue(label: "audioagent.listen.io")
     private let accepting = OSAllocatedUnfairLock(initialState: false)
+    private let silenceHold = OSAllocatedUnfairLock(initialState: false)
     private let peakLock = NSLock()
     private var measuredPeak: Double = 0
     private var file: AVAudioFile?
@@ -297,6 +298,10 @@ private final class ProcessListenRecorder {
         peakLock.lock()
         defer { peakLock.unlock() }
         return measuredPeak
+    }
+
+    func setSilenceHold(_ hold: Bool) {
+        silenceHold.withLock { $0 = hold }
     }
 
     func open(objectIDs: [AudioObjectID]) throws {
@@ -473,11 +478,14 @@ private final class ProcessListenRecorder {
             }
         }
 
-        do {
-            try file.write(from: buffer)
-        } catch {
-            print("[listen] write failed: \(error.localizedDescription)")
-            return
+        let hold = silenceHold.withLock { $0 }
+        if !hold {
+            do {
+                try file.write(from: buffer)
+            } catch {
+                print("[listen] write failed: \(error.localizedDescription)")
+                return
+            }
         }
         peakLock.lock()
         measuredPeak = Double(min(1, loudest))
@@ -493,11 +501,21 @@ final class AppListenController {
         let recorder: ProcessListenRecorder
         let name: String
         let startedAt: Int64
+        var lastAudibleAt: Int64
+        var silencePausedAt: Int64 = 0
+        var silenceHeldMs: Int64 = 0
+        var silencePaused = false
         var stopping = false
         init(recorder: ProcessListenRecorder, name: String, startedAt: Int64) {
             self.recorder = recorder
             self.name = name
             self.startedAt = startedAt
+            self.lastAudibleAt = startedAt
+        }
+
+        func recordedMs(now: Int64) -> Int64 {
+            if silencePaused { return max(0, silencePausedAt - startedAt - silenceHeldMs) }
+            return max(0, now - startedAt - silenceHeldMs)
         }
     }
 
@@ -636,6 +654,7 @@ final class AppListenController {
                 self.polling = false
                 guard self.watching || !self.sessions.isEmpty || !self.opening.isEmpty else { return }
                 self.latest = rows
+                self.applySilenceGate()
                 self.publish(rows)
             }
         }
@@ -660,6 +679,28 @@ final class AppListenController {
         }
     }
 
+    private func applySilenceGate() {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        for (pid, session) in sessions where !session.stopping {
+            let peak = session.recorder.currentPeak()
+            if peak > 0.02 {
+                session.lastAudibleAt = now
+                if session.silencePaused {
+                    session.silenceHeldMs += now - session.silencePausedAt
+                    session.silencePaused = false
+                    session.recorder.setSilenceHold(false)
+                    print("[listen] resume on sound pid=\(pid)")
+                }
+                continue
+            }
+            if session.silencePaused || now - session.lastAudibleAt < 60_000 { continue }
+            session.silencePaused = true
+            session.silencePausedAt = now
+            session.recorder.setSilenceHold(true)
+            print("[listen] auto-pause after silence pid=\(pid)")
+        }
+    }
+
     private func publish(_ rows: [AudioSourceRow]) {
         var payload: [[String: Any]] = []
         var seen = Set<Int>()
@@ -678,6 +719,7 @@ final class AppListenController {
     private func entry(pid: Int, name: String, title: String, peak: Double) -> [String: Any] {
         let session = sessions[pid]
         let level = session == nil ? peak : session!.recorder.currentPeak()
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
         return [
             "pid": pid,
             "name": name,
@@ -685,6 +727,8 @@ final class AppListenController {
             "peak": (level * 10000).rounded() / 10000,
             "listening": session != nil,
             "stopping": session?.stopping == true,
+            "silencePaused": session?.silencePaused == true,
+            "recordedMs": session?.recordedMs(now: now) ?? 0,
             "startedAt": session?.startedAt ?? 0
         ]
     }
