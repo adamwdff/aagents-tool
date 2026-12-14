@@ -306,14 +306,24 @@ private final class ProcessListenRecorder {
 
     func open(objectIDs: [AudioObjectID]) throws {
         if objectIDs.isEmpty { throw ListenFailure.noAudio }
+        let description = CATapDescription(stereoMixdownOfProcesses: objectIDs)
+        description.name = "AudioAgent"
+        try open(description: description)
+    }
+
+    func openGlobal() throws {
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        description.name = "AudioAgent Meeting"
+        try open(description: description)
+    }
+
+    func open(description: CATapDescription) throws {
         var createdTap = AudioObjectID(kAudioObjectUnknown)
         var createdAggregate = AudioObjectID(kAudioObjectUnknown)
         var createdProc: AudioDeviceIOProcID?
         var createdFile: AVAudioFile?
         do {
-            let description = CATapDescription(stereoMixdownOfProcesses: objectIDs)
             description.uuid = UUID()
-            description.name = "AudioAgent"
             description.isPrivate = true
             description.muteBehavior = .unmuted
 
@@ -779,5 +789,215 @@ final class AppListenController {
         } else {
             DispatchQueue.main.async(execute: work)
         }
+    }
+}
+
+@available(macOS 14.2, *)
+final class MeetingMixRecorder {
+    var onFinish: ((String) -> Void)?
+    var onError: ((String) -> Void)?
+
+    private let queue = DispatchQueue(label: "audioagent.meeting.mix")
+    private var systemRecorder: ProcessListenRecorder?
+    private var systemURL: URL?
+    private var micEngine: AVAudioEngine?
+    private var micFile: AVAudioFile?
+    private var micURL: URL?
+    private let micLock = NSLock()
+    private var outputURL: URL?
+    private var stopped = false
+
+    func start(outputPath: String, includeMicrophone: Bool, chinese: Bool) throws {
+        let output = URL(fileURLWithPath: outputPath)
+        let folder = output.deletingLastPathComponent()
+        let stamp = Int(Date().timeIntervalSince1970)
+        let systemURL = folder.appendingPathComponent("Meeting_System_\(stamp).m4a")
+        let recorder = ProcessListenRecorder(path: systemURL.path)
+        do {
+            try recorder.openGlobal()
+        } catch {
+            throw NSError(domain: "AudioAgent", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: meetingStartMessage(error, chinese: chinese)
+            ])
+        }
+        self.systemRecorder = recorder
+        self.systemURL = systemURL
+        self.outputURL = output
+
+        guard includeMicrophone else { return }
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+        let micURL = folder.appendingPathComponent("Meeting_Mic_\(stamp).caf")
+        let micFile = try AVAudioFile(forWriting: micURL, settings: format.settings)
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+            guard let self = self else { return }
+            self.micLock.lock()
+            defer { self.micLock.unlock() }
+            try? self.micFile?.write(from: buffer)
+        }
+        engine.prepare()
+        try engine.start()
+        self.micEngine = engine
+        self.micFile = micFile
+        self.micURL = micURL
+    }
+
+    private func meetingStartMessage(_ error: Error, chinese: Bool) -> String {
+        if case ListenFailure.status(let status) = error, status == kAudioHardwareIllegalOperationError {
+            return chinese
+                ? "无法开始会议录音。请到系统设置 → 隐私与安全性 → 录屏与系统音频录音，允许 AudioAgent，然后重新打开应用。"
+                : "Can't start meeting recording. Allow AudioAgent in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app."
+        }
+        return chinese ? "无法开始会议录音：\(error.localizedDescription)" : "Can't start meeting recording: \(error.localizedDescription)"
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            self?.finish()
+        }
+    }
+
+    private func finish() {
+        if stopped { return }
+        stopped = true
+        let system = systemRecorder
+        systemRecorder = nil
+        system?.onComplete = nil
+        system?.stop(deliver: true)
+
+        micLock.lock()
+        micEngine?.inputNode.removeTap(onBus: 0)
+        micEngine?.stop()
+        micEngine = nil
+        micFile = nil
+        micLock.unlock()
+
+        guard let outputURL, let systemURL else { return }
+        do {
+            if let micURL, FileManager.default.fileExists(atPath: micURL.path) {
+                try mix(systemURL: systemURL, micURL: micURL, outputURL: outputURL)
+                try? FileManager.default.removeItem(at: systemURL)
+                try? FileManager.default.removeItem(at: micURL)
+            } else if systemURL.path != outputURL.path {
+                if FileManager.default.fileExists(atPath: outputURL.path) {
+                    try? FileManager.default.removeItem(at: outputURL)
+                }
+                try FileManager.default.moveItem(at: systemURL, to: outputURL)
+            }
+            let path = outputURL.path
+            DispatchQueue.main.async { self.onFinish?(path) }
+        } catch {
+            try? FileManager.default.removeItem(at: systemURL)
+            if let micURL { try? FileManager.default.removeItem(at: micURL) }
+            let message = error.localizedDescription
+            DispatchQueue.main.async { self.onError?(message) }
+        }
+    }
+
+    private func mix(systemURL: URL, micURL: URL, outputURL: URL) throws {
+        let systemFile = try AVAudioFile(forReading: systemURL)
+        let micFile = try AVAudioFile(forReading: micURL)
+        let sampleRate = 48_000.0
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 2, interleaved: false) else {
+            throw ListenFailure.text("Unable to create mix format")
+        }
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 128000
+        ]
+        let output = try AVAudioFile(forWriting: outputURL, settings: settings)
+        let systemCursor = MixCursor(file: systemFile, target: target)
+        let micCursor = MixCursor(file: micFile, target: target)
+        let block = 4096
+        while true {
+            let systemSamples = try systemCursor.pull(block)
+            if systemSamples.isEmpty { break }
+            let count = systemSamples[0].count
+            let micSamples = try micCursor.pull(count)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: AVAudioFrameCount(count)),
+                  let channels = buffer.floatChannelData else { break }
+            buffer.frameLength = AVAudioFrameCount(count)
+            let outChannels = Int(output.processingFormat.channelCount)
+            for channel in 0..<outChannels {
+                let systemChannel = systemSamples[min(channel, systemSamples.count - 1)]
+                let micChannel = micSamples.isEmpty ? [] : micSamples[min(channel, micSamples.count - 1)]
+                for frame in 0..<count {
+                    let mic = frame < micChannel.count ? micChannel[frame] : 0
+                    var sample = systemChannel[frame] + mic
+                    if sample > 1 { sample = 1 }
+                    if sample < -1 { sample = -1 }
+                    channels[channel][frame] = sample
+                }
+            }
+            try output.write(from: buffer)
+        }
+    }
+}
+
+@available(macOS 14.2, *)
+private final class MixCursor {
+    private let file: AVAudioFile
+    private let converter: AVAudioConverter
+    private let target: AVAudioFormat
+    private var pending: [[Float]] = []
+
+    init(file: AVAudioFile, target: AVAudioFormat) {
+        self.file = file
+        self.target = target
+        self.converter = AVAudioConverter(from: file.processingFormat, to: target)!
+    }
+
+    func pull(_ count: Int) throws -> [[Float]] {
+        guard count > 0 else { return [] }
+        while (pending.first?.count ?? 0) < count {
+            guard let more = try convertMore() else { break }
+            if pending.isEmpty {
+                pending = more
+            } else {
+                for index in pending.indices where index < more.count {
+                    pending[index].append(contentsOf: more[index])
+                }
+            }
+        }
+        guard let available = pending.first?.count, available > 0 else { return [] }
+        let take = min(count, available)
+        var chunk: [[Float]] = []
+        for index in pending.indices {
+            chunk.append(Array(pending[index].prefix(take)))
+            pending[index].removeFirst(take)
+        }
+        return chunk
+    }
+
+    private func convertMore() throws -> [[Float]]? {
+        let frames: AVAudioFrameCount = 4096
+        guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return nil }
+        try file.read(into: input)
+        if input.frameLength == 0 { return nil }
+        let ratio = target.sampleRate / file.processingFormat.sampleRate
+        let capacity = AVAudioFrameCount(Double(input.frameLength) * ratio) + 64
+        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 64)) else { return nil }
+        var fed = false
+        var error: NSError?
+        converter.convert(to: output, error: &error) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return input
+        }
+        if let error { throw error }
+        guard output.frameLength > 0, let channels = output.floatChannelData else { return nil }
+        var samples: [[Float]] = []
+        for channel in 0..<Int(output.format.channelCount) {
+            samples.append(Array(UnsafeBufferPointer(start: channels[channel], count: Int(output.frameLength))))
+        }
+        return samples
     }
 }

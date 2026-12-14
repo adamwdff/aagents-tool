@@ -1730,8 +1730,12 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
             stopBlinking()
             notifyWebRecordingMode(nil)
             webView.evaluateJavaScript("if(window.onRecordingStatus) window.onRecordingStatus(false);", completionHandler: nil)
-            if mode == "meeting", #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
-                manager.stopCapture()
+            if mode == "meeting" {
+                if #available(macOS 14.2, *), let mixer = meetingRecorder as? MeetingMixRecorder {
+                    mixer.stop()
+                } else if #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
+                    manager.stopCapture()
+                }
             } else if mode == "standard" {
                 standardRecorder.stop()
             }
@@ -1742,6 +1746,28 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         } else {
             showAlert(message: message)
         }
+    }
+
+    func beginMeetingMix(path: String) {
+        guard #available(macOS 14.2, *) else { return }
+        let mixer = MeetingMixRecorder()
+        let chinese = displayConfig.language == "zh"
+        mixer.onFinish = { [weak self] path in self?.handleRecordingFinished(path: path) }
+        mixer.onError = { [weak self] error in
+            DispatchQueue.main.async { self?.abortFailedRecording(message: error) }
+        }
+        do {
+            try mixer.start(outputPath: path, includeMicrophone: true, chinese: chinese)
+        } catch {
+            showAlert(message: error.localizedDescription)
+            return
+        }
+        meetingRecorder = mixer
+        isRecording = true
+        isRecordingPaused = false
+        recordingMode = "meeting"
+        startBlinking()
+        notifyWebRecordingStarted(mode: "system")
     }
 
     func beginMeetingCapture(path: String, uiMode: String) {
@@ -1772,20 +1798,14 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
 
         let startAfterPermissions = { [weak self] in
             guard let self = self else { return }
-            if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
-                self.showAlert(message: self.screenCapturePermissionGuidance())
-                self.openPrivacySettings("Privacy_ScreenCapture")
+            if #available(macOS 14.2, *) {
+                self.beginMeetingMix(path: path)
                 return
             }
-            let uiMode: String
-            if #available(macOS 15.0, *) {
-                uiMode = "system"
-            } else {
-                uiMode = "system_only"
-                self.showAlert(message: self.displayConfig.language == "zh"
-                    ? "当前系统版本会议模式仅录制系统声音；macOS 15 及以上才会同时混入麦克风。"
-                    : "On this macOS version meeting mode captures system audio only; microphone mix requires macOS 15 or newer.")
-            }
+            let uiMode = "system_only"
+            self.showAlert(message: self.displayConfig.language == "zh"
+                ? "当前系统版本会议模式仅录制系统声音；macOS 14.2 及以上才会同时混入麦克风。"
+                : "On this macOS version meeting mode captures system audio only; microphone mix requires macOS 14.2 or newer.")
             self.beginMeetingCapture(path: path, uiMode: uiMode)
         }
 
@@ -1838,7 +1858,10 @@ class AppDelegate: NSResponder, NSApplicationDelegate, NSWindowDelegate, QLPrevi
         if mode == "standard" {
             standardRecorder.stop()
         } else if mode == "meeting" {
-            if #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
+            webView.evaluateJavaScript("if(window.onRecordingStopping) window.onRecordingStopping();", completionHandler: nil)
+            if #available(macOS 14.2, *), let mixer = meetingRecorder as? MeetingMixRecorder {
+                mixer.stop()
+            } else if #available(macOS 12.3, *), let manager = meetingRecorder as? AudioCaptureManager {
                 manager.stopCapture()
             }
         }
