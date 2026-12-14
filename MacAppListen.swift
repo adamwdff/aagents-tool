@@ -854,6 +854,10 @@ final class MeetingMixRecorder {
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
+        if (try? input.setVoiceProcessingEnabled(true)) == true {
+            input.isVoiceProcessingAGCEnabled = true
+            input.isVoiceProcessingBypassed = false
+        }
         let hardware = input.inputFormat(forBus: 0)
         guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return }
         engine.connect(input, to: engine.mainMixerNode, format: hardware)
